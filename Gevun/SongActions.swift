@@ -1,0 +1,79 @@
+import SwiftUI
+import GevunCore
+
+/// "Play" and "Shuffle" for a list of songs, such as favourites or downloads.
+struct PlayActions: View {
+    @Environment(AppStore.self) private var store
+    let songs: [Song]
+    var body: some View {
+        Button("Play", systemImage: "play.fill") { store.player.play(songs) }
+        Button("Shuffle", systemImage: "shuffle") { store.player.start(songs, shuffle: true) }
+    }
+}
+
+/// "Play next" and "Add to queue" for one song or a whole album or playlist.
+struct QueueActions: View {
+    @Environment(AppStore.self) private var store
+    let songs: [Song]
+    var body: some View {
+        Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") {
+            store.player.add(songs, next: true)
+        }
+        Button("Add to queue", systemImage: "text.badge.plus") { store.player.add(songs, next: false) }
+    }
+}
+
+/// The menu shared by every song row. `remove` adds "Remove from Playlist".
+struct SongActions: View {
+    let song: Song
+    var remove: (() -> Void)? = nil
+    var body: some View {
+        QueueActions(songs: [song])
+        AddToPlaylistMenu(songs: [song])
+        FavoriteButton(id: song.id, starred: song.starred, kind: .song)
+        if let remove {
+            Button("Remove from Playlist", systemImage: "minus.circle", role: .destructive, action: remove)
+        }
+        SongDownloadActions(song: song)
+    }
+}
+
+/// Adds or removes a song, album or artist from the server's favourites.
+struct FavoriteButton: View {
+    @Environment(AppStore.self) private var store
+    let id: String
+    let starred: String?
+    let kind: FavoriteKind
+    var body: some View {
+        let favorite = store.isFavorite(id, starred: starred)
+        Button(
+            favorite ? "Remove from Favorites" : "Add to Favorites", systemImage: favorite ? "heart.slash" : "heart"
+        ) {
+            Task { await store.setFavorite(!favorite, id: id, kind: kind) }
+        }
+    }
+}
+
+/// "Add to Playlist" submenu: the user's own playlists, most recently changed first, plus a new one.
+struct AddToPlaylistMenu: View {
+    @Environment(AppStore.self) private var store
+    let songs: [Song]
+    var body: some View {
+        Menu {
+            Button("New Playlist…", systemImage: "plus") { store.newPlaylistRequest = songs }
+            let playlists = store.editablePlaylists
+            if !playlists.isEmpty {
+                Section {
+                    ForEach(playlists) { playlist in
+                        Button(playlist.name, systemImage: "music.note.list") {
+                            Task { await store.addToPlaylist(songs, playlist) }
+                        }
+                    }
+                }
+            }
+        } label: {
+            Label("Add to Playlist", systemImage: "music.note.list")
+        }
+        .disabled(songs.isEmpty)
+    }
+}

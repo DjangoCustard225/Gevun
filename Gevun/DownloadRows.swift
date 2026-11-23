@@ -2,6 +2,8 @@ import SwiftUI
 import GevunCore
 
 struct DownloadedSongRow: View {
+    /// Lines dividers up with the title, past the cover.
+    static let dividerInset: CGFloat = 68
     @Environment(\.appTheme) private var theme
     @Environment(AppStore.self) private var store
     @EnvironmentObject private var interface: PlaybackInterfaceState

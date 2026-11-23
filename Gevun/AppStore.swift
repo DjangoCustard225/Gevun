@@ -55,10 +55,11 @@ final class AppStore {
         artwork.downloads = downloads
         self.artwork = artwork
         self.player = PlayerStore(artwork: artwork, downloads: downloads)
-        UserDefaults.standard.removeObject(forKey: "streamBitRate")
+        PreferenceKey.retired.forEach(UserDefaults.standard.removeObject(forKey:))
         do {
             instances = try Credentials.read()
-            let selected = UserDefaults.standard.string(forKey: "activeInstance").flatMap(UUID.init(uuidString:))
+            let selected = UserDefaults.standard.string(forKey: PreferenceKey.activeInstance).flatMap(
+                UUID.init(uuidString:))
             let instance = instances.first { $0.id == selected } ?? instances.first
             activeID = instance?.id
             if let instance {
@@ -95,7 +96,7 @@ final class AppStore {
         activeID = id
         downloadNamespace = DownloadKey.namespace(for: instance)
         api = NavidromeAPI(instance: instance)
-        UserDefaults.standard.set(id.uuidString, forKey: "activeInstance")
+        UserDefaults.standard.set(id.uuidString, forKey: PreferenceKey.activeInstance)
         player.configure(api: api)
         clearLibrary()
     }
@@ -115,7 +116,7 @@ final class AppStore {
                 api = nil
                 activeID = nil
                 downloadNamespace = nil
-                UserDefaults.standard.removeObject(forKey: "activeInstance")
+                UserDefaults.standard.removeObject(forKey: PreferenceKey.activeInstance)
                 clearLibrary()
             }
         }
@@ -186,7 +187,7 @@ final class AppStore {
                 guard libraryRevisions[category] == revision, self.api === api, !Task.isCancelled else { return }
                 let merged = ((more ? albums : []) + page).uniqued()
                 // A full page that adds nothing new means the server has no more to give.
-                moreAlbums = page.count == 60 && (!more || merged.count > albums.count)
+                moreAlbums = page.count == NavidromeAPI.albumPageSize && (!more || merged.count > albums.count)
                 albums = merged
                 albumOffset = offset + page.count
                 loadedAlbumOrder = order
@@ -199,7 +200,7 @@ final class AppStore {
                 let page = try await api.songs(offset: offset)
                 guard libraryRevisions[category] == revision, self.api === api, !Task.isCancelled else { return }
                 let merged = ((more ? songs : []) + page).uniqued()
-                moreSongs = page.count == 100 && (!more || merged.count > songs.count)
+                moreSongs = page.count == NavidromeAPI.songPageSize && (!more || merged.count > songs.count)
                 songs = merged
                 songOffset = offset + page.count
             }

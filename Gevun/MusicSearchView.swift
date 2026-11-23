@@ -2,9 +2,7 @@ import SwiftUI
 import GevunCore
 
 struct MusicSearchView: View {
-    @Environment(\.appTheme) private var theme
     @Environment(AppStore.self) private var store
-    private var player: PlayerStore { store.player }
     @Binding var query: String
     @State private var results = SearchResults()
     @State private var filter = SearchFilter.all
@@ -45,8 +43,7 @@ struct MusicSearchView: View {
                                     "\(term):\(filter.rawValue):\(results.albums.count):\(results.artists.count):\(results.songs.count)"
                                 )
                         }
-                    }.padding(16).readingWidth()
-                        .background { NativeScrollToTop().frame(width: 0, height: 0) }
+                    }.scrollPageContent(vertical: 16)
                 }
             }
         }
@@ -86,26 +83,11 @@ struct MusicSearchView: View {
         }
         if (filter == .all || filter == .artists) && !results.artists.isEmpty {
             if filter == .all { SectionTitle(title: "Artists") }
-            LazyVStack(spacing: 0) {
-                ForEach(results.artists) { artist in
-                    NavigationLink {
-                        ArtistDetailView(artist: artist)
-                    } label: {
-                        ArtistRow(artist: artist)
-                    }.buttonStyle(.plain)
-                }
-            }
+            ArtistList(artists: results.artists, divided: false)
         }
         if (filter == .all || filter == .songs) && !results.songs.isEmpty {
             if filter == .all { SectionTitle(title: "Tracks") }
-            LazyVStack(spacing: 0) {
-                ForEach(Array(results.songs.enumerated()), id: \.element.id) { index, song in
-                    VStack(spacing: 0) {
-                        SongRow(song: song) { player.play(results.songs, at: index) }
-                        Divider().overlay(theme.border)
-                    }
-                }
-            }
+            SongList(songs: results.songs, dividerInset: 0)
         }
     }
 
@@ -129,7 +111,7 @@ struct MusicSearchView: View {
             results = SearchResults(album: albums, artist: artists, song: songs)
             offsets = (offset.0 + page.albums.count, offset.1 + page.artists.count, offset.2 + page.songs.count)
             hasMore =
-                (page.albums.count == 30 || page.artists.count == 30 || page.songs.count == 30)
+                [page.albums.count, page.artists.count, page.songs.count].contains(NavidromeAPI.searchPageSize)
                 && (albums.count + artists.count + songs.count > old.albums.count + old.artists.count + old.songs.count)
         } catch { if !Task.isCancelled, revision == token { message = friendlyError(error) } }
     }

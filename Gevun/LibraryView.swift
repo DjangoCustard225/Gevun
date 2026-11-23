@@ -10,7 +10,6 @@ enum LibraryCategory: String, CaseIterable, Identifiable, Hashable {
 /// The parts of the Library page, each of which can be hidden in Settings.
 enum LibrarySection: String, CaseIterable, Identifiable {
     case albums, artists, songs, genres, playlists, favorites, downloaded, recentlyAdded
-    static let hiddenKey = "hiddenLibrarySections"
     var id: Self { self }
     var title: String {
         switch self {
@@ -44,7 +43,7 @@ enum LibrarySection: String, CaseIterable, Identifiable {
 struct LibraryHomeView: View {
     @Environment(\.appTheme) private var theme
     @Environment(AppStore.self) private var store
-    @AppStorage(LibrarySection.hiddenKey) private var hiddenSections = ""
+    @AppStorage(PreferenceKey.hiddenLibrarySections) private var hiddenSections = ""
 
     var body: some View {
         let hidden = LibrarySection.hidden(in: hiddenSections)
@@ -54,7 +53,7 @@ struct LibraryHomeView: View {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(links) { section in
                     link(section)
-                    Divider().overlay(theme.border).padding(.leading, section == links.last ? 0 : 48)
+                    RowDivider(inset: section == links.last ? 0 : 48)
                 }
                 if showsRecent {
                     Text("Recently Added").font(.title2.weight(.bold)).foregroundStyle(.white)
@@ -69,8 +68,7 @@ struct LibraryHomeView: View {
                         description: Text("Choose what to show in Settings > Library."))
                 }
             }
-            .padding(.horizontal, 16).padding(.vertical, 12).readingWidth()
-            .background { NativeScrollToTop().frame(width: 0, height: 0) }
+            .scrollPageContent()
         }
         .navigationTitle("Library")
         .pageBackground()
@@ -112,7 +110,7 @@ struct LibraryHomeView: View {
 /// Settings > Library: which sections the Library page shows.
 struct LibrarySectionsView: View {
     @Environment(\.appTheme) private var theme
-    @AppStorage(LibrarySection.hiddenKey) private var hiddenSections = ""
+    @AppStorage(PreferenceKey.hiddenLibrarySections) private var hiddenSections = ""
 
     var body: some View {
         List {
@@ -143,29 +141,14 @@ struct LibrarySectionsView: View {
 
 /// The full list of albums, artists or songs, opened from the Library tab.
 struct LibraryView: View {
-    @Environment(\.appTheme) private var theme
     @Environment(AppStore.self) private var store
-    private var player: PlayerStore { store.player }
     let category: LibraryCategory
-    @State private var downloadedOnly = false
-    private var namespace: String { store.downloadNamespace ?? "" }
-    private var albums: [Album] {
-        downloadedOnly ? store.downloads.library.downloadedAlbums(namespace: namespace) : store.albums
-    }
-    private var songs: [Song] {
-        downloadedOnly ? store.downloads.copies(namespace: namespace).map(\.song) : store.songs
-    }
-    private var loading: Bool { !downloadedOnly && store.libraryLoading.contains(category) }
-    private var message: String? { downloadedOnly ? nil : store.libraryErrors[category] }
+    private var loading: Bool { store.libraryLoading.contains(category) }
+    private var message: String? { store.libraryErrors[category] }
     var body: some View {
         @Bindable var store = store
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                if downloadedOnly && (category == .albums ? albums.isEmpty : songs.isEmpty) {
-                    ContentUnavailableView(
-                        "No downloads yet", systemImage: "arrow.down.circle",
-                        description: Text("Download songs or albums from their menus to listen offline."))
-                }
                 if let message {
                     ErrorState(message: message) { Task { await store.loadLibrary(category) } }
                 }
@@ -175,39 +158,28 @@ struct LibraryView: View {
                         maxWidth: .infinity
                     ).padding(16)
                 }
-            }.padding(.horizontal, 16).padding(.vertical, 12).readingWidth()
-                .background { NativeScrollToTop().frame(width: 0, height: 0) }
+            }.scrollPageContent()
         }
         .navigationTitle(category.title)
         .toolbar {
-            if category != .artists {
+            if category == .albums {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        Section("Show") {
-                            Picker("Library", selection: $downloadedOnly) {
-                                Text("All").tag(false)
-                                Text("Downloaded").tag(true)
-                            }
-                        }
-                        if category == .albums && !downloadedOnly {
-                            Section("Sort") {
-                                Picker("Sort albums", selection: $store.albumOrder) {
-                                    ForEach(AlbumOrder.allCases) { order in Text(order.title).tag(order) }
-                                }
-                            }
+                        Picker("Sort albums", selection: $store.albumOrder) {
+                            ForEach(AlbumOrder.allCases) { order in Text(order.title).tag(order) }
                         }
                     } label: {
-                        Image(systemName: category == .albums ? "arrow.up.arrow.down" : "line.3.horizontal.decrease")
-                    }.accessibilityLabel("\(category.title) options")
+                        Image(systemName: "arrow.up.arrow.down")
+                    }.accessibilityLabel("Sort albums")
                 }
             }
         }
         .pageBackground()
         .task(
             id:
-                "\(category.rawValue):\(category == .albums ? store.albumOrder.rawValue : ""):\(store.sessionID):\(store.libraryRevision):\(downloadedOnly)"
+                "\(category.rawValue):\(category == .albums ? store.albumOrder.rawValue : ""):\(store.sessionID):\(store.libraryRevision)"
         ) {
-            if !downloadedOnly { await store.ensureLibrary(category) }
+            await store.ensureLibrary(category)
         }
         .listeningLinkPresentation()
     }
@@ -215,64 +187,35 @@ struct LibraryView: View {
     @ViewBuilder private var content: some View {
         switch category {
         case .albums:
-            if !albums.isEmpty {
-                AlbumGrid(albums: albums, downloadedOnly: downloadedOnly)
-                if !downloadedOnly && store.moreAlbums && message == nil {
-                    ScrollPaginationTrigger(enabled: !loading) { await store.loadLibrary(.albums, more: true) }
-                        .id("\(store.sessionID):\(store.albumOrder.rawValue):\(store.albums.count)")
-                }
-            } else if !downloadedOnly {
+            if store.albums.isEmpty {
                 empty(
                     "No albums yet", symbol: "square.stack",
                     message: "Albums in your server's music library will appear here.")
+            } else {
+                AlbumGrid(albums: store.albums)
+                if store.moreAlbums && message == nil {
+                    ScrollPaginationTrigger(enabled: !loading) { await store.loadLibrary(.albums, more: true) }
+                        .id("\(store.sessionID):\(store.albumOrder.rawValue):\(store.albums.count)")
+                }
             }
         case .artists:
             if store.artists.isEmpty {
                 empty("No artists yet", symbol: "person.2", message: "Your library's artists will appear here.")
             } else {
-                LazyVStack(spacing: 0) {
-                    ForEach(store.artists) { artist in
-                        VStack(spacing: 0) {
-                            NavigationLink {
-                                ArtistDetailView(artist: artist)
-                            } label: {
-                                ArtistRow(artist: artist)
-                            }.buttonStyle(.plain)
-                            Divider().overlay(theme.border).padding(.leading, 74)
-                        }
-                    }
-                }
+                ArtistList(artists: store.artists)
             }
         case .songs:
-            if downloadedOnly {
-                let copies = store.downloads.copies(namespace: namespace)
-                LazyVStack(spacing: 0) {
-                    ForEach(Array(copies.enumerated()), id: \.element.key) { index, copy in
-                        VStack(spacing: 0) {
-                            DownloadedSongRow(copy: copy) { player.play(copies.map(\.song), at: index) }
-                            Divider().overlay(theme.border).padding(.leading, 68)
-                        }
-                    }
-                }
-            } else if songs.isEmpty {
+            if store.songs.isEmpty {
                 empty(
                     "No songs yet", symbol: "music.note",
                     message: "Songs in your server's music library will appear here.")
             } else {
-                LazyVStack(spacing: 0) {
-                    ForEach(Array(songs.enumerated()), id: \.element.id) { index, song in
-                        VStack(spacing: 0) {
-                            SongRow(song: song) { player.play(songs, at: index) }
-                            Divider().overlay(theme.border).padding(.leading, 66)
-                        }
-                    }
-                }
-                if !downloadedOnly && store.moreSongs && message == nil {
+                SongList(songs: store.songs)
+                if store.moreSongs && message == nil {
                     ScrollPaginationTrigger(enabled: !loading) { await store.loadLibrary(.songs, more: true) }
                         .id("\(store.sessionID):\(store.songs.count)")
                 }
             }
-
         }
     }
 
@@ -280,17 +223,5 @@ struct LibraryView: View {
         if !loading && self.message == nil {
             ContentUnavailableView(title, systemImage: symbol, description: Text(message)).padding(.vertical, 24)
         }
-    }
-}
-
-struct ArtistRow: View {
-    let artist: Artist
-    var body: some View {
-        HStack(spacing: 10) {
-            ArtworkView(id: artist.coverArt, size: 192, cornerRadius: 32)
-                .frame(width: 64, height: 64).clipShape(Circle())
-            Text(artist.name).font(.headline).foregroundStyle(.white)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }.padding(.vertical, 4).contentShape(Rectangle())
     }
 }

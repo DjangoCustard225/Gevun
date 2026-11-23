@@ -22,7 +22,7 @@ swift Scripts/GenerateXcodeProject.swift
 
 For an unsigned IPA on a Mac, run `bash Scripts/BuildIPA.sh`. It writes `dist/Gevun.ipa`.
 
-Xcode builds use `GevunIcon.icon`, with the existing headphone artwork adapted for native clear and tinted appearances. The PNG icon remains available for Linux builds.
+Xcode builds use `GevunIcon.icon`, with the turntable artwork adapted for native clear and tinted appearances. The PNG icon remains available for Linux builds.
 
 ## Linux
 

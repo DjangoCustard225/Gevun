@@ -82,7 +82,7 @@ struct PlaylistDetailView: View {
 
     private var trackList: some View {
         LazyVStack(alignment: .leading, spacing: 0) {
-            Divider().overlay(theme.border)
+            RowDivider()
             // A song can appear more than once, so rows are identified by position.
             ForEach(Array(songs.enumerated()), id: \.offset) { index, song in
                 VStack(alignment: .leading, spacing: 0) {
@@ -93,7 +93,7 @@ struct PlaylistDetailView: View {
                     ) {
                         player.play(songs, at: index)
                     }
-                    Divider().overlay(theme.border).padding(.leading, 34)
+                    RowDivider(inset: AlbumTrackRow.dividerInset)
                 }
             }
             Text(songs.summary).font(.caption).foregroundStyle(theme.secondary).padding(.top, 20)

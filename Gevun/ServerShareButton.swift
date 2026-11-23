@@ -96,7 +96,7 @@ private struct ListeningLinkSheet: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UIActivityViewController {
         let controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
         controller.completionWithItemsHandler = { _, _, _, _ in
-            DispatchQueue.main.async { onComplete() }
+            Task { @MainActor in onComplete() }
         }
         return controller
     }

@@ -14,16 +14,20 @@ A music player for your Navidrome library on iPhone and iPad.
 
 ## Features
 
-- Browse albums, artists, and songs, or search your library.
-- Listen in original quality with background playback and lock-screen controls.
+- Browse albums, artists, songs, and genres, or search your library.
+- Choose which sections the Library page shows.
+- Favorite songs, albums, and artists, synced with Navidrome.
+- Create, edit, and play playlists.
+- See an artist's top songs, biography, and similar artists.
+- Stream in original quality or a lower quality, set separately for Wi-Fi and mobile data.
+- Background playback and lock-screen controls.
 - Follow synced lyrics and tap a line to jump to it.
 - Download songs and albums for offline listening, in original quality or a smaller supported format.
 - Export downloaded songs to Files or share them with other apps.
 - Add songs to your queue, play next, and repeat tracks or albums.
 - Automatically save your queue and restore it paused, with offline recovery and Navidrome sync.
 - Share listening links for songs and albums when enabled on your server.
-- Read artist biographies and discover similar artists.
-- Switch between multiple Navidrome servers.
+- Switch between multiple Navidrome servers, and start a library scan if you're an admin.
 - A dark interface with colors drawn from your album artwork.
 
 ## Install
@@ -34,7 +38,7 @@ Download **Gevun.ipa** from a [release with an IPA attached](https://github.com/
 
 Open Gevun and sign in with your server address, username, and password. You can add more servers in Settings.
 
-Music streams from your server in its original format. Download songs or albums from their menus, then use the Downloaded filter to listen offline. Converted downloads depend on your server's transcoders and native format support on your device.
+Music streams in its original format unless you pick a lower quality in Settings. Download songs or albums from their menus, then find them under Library → Downloaded to listen offline. Converted downloads depend on your server's transcoders and native format support on your device.
 
 Export saved songs from their menus, or export everything from Settings → Downloads. FLAC, AAC, and MP3 exports include available song details, cover artwork, and lyrics without encoding the audio again. FLAC and MP3 keep their existing tags. AAC uses M4A; MP3 and FLAC can also include timed lyrics. Exports include available composer, tempo, and comments, and retain JPEG/PNG cover bytes. MP3 and FLAC also carry available MusicBrainz and ReplayGain tags.
 

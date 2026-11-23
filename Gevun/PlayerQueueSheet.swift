@@ -45,7 +45,7 @@ private struct PlayerQueueView: View {
                         Spacer()
                         PlayingIndicator()
                     }.padding(.vertical, 4)
-                    Divider().overlay(theme.border).padding(.vertical, 8)
+                    RowDivider().padding(.vertical, 8)
                 }
                 if interface.queue.index + 1 < interface.queue.songs.count {
                     ForEach(
@@ -57,7 +57,7 @@ private struct PlayerQueueView: View {
                                 player.select(index)
                                 onSelect()
                             }
-                            Divider().overlay(theme.border)
+                            RowDivider()
                         }
                     }
                 } else {

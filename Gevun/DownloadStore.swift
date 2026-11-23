@@ -20,7 +20,7 @@ final class DownloadStore {
     var wifiOnly: Bool {
         didSet {
             guard wifiOnly != oldValue else { return }
-            UserDefaults.standard.set(wifiOnly, forKey: "downloadsWiFiOnly")
+            UserDefaults.standard.set(wifiOnly, forKey: PreferenceKey.downloadsWiFiOnly)
             // Each request captures the cellular policy. Recreate unfinished requests when it changes.
             for id in Array(active.keys) { restart(id) }
             pump()
@@ -43,7 +43,7 @@ final class DownloadStore {
     static let sessionIdentifier = "app.gevun.music.downloads"
 
     init() {
-        wifiOnly = UserDefaults.standard.object(forKey: "downloadsWiFiOnly") as? Bool ?? true
+        wifiOnly = UserDefaults.standard.object(forKey: PreferenceKey.downloadsWiFiOnly) as? Bool ?? true
         root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("OfflineMusic", isDirectory: true)
         delegate = DownloadDelegate(root: root)

@@ -11,7 +11,7 @@ final class ListeningSessionStore {
             restoreTask?.cancel()
             generation = UUID(); fetching = false
             worker?.cancel(); worker = nil
-            UserDefaults.standard.set(automatic, forKey: "queueSync-" + namespace)
+            UserDefaults.standard.set(automatic, forKey: PreferenceKey.queueSync(namespace))
             if automatic {
                 initialFetchPending = true; startupRevision = player?.interactionRevision ?? 0; fetch()
             } else {
@@ -56,7 +56,7 @@ final class ListeningSessionStore {
         initialFetchPending = true
         lastFetch = .distantPast; lastUpload = .distantPast; status = nil
         guard let namespace, let player else { return }
-        automatic = UserDefaults.standard.object(forKey: "queueSync-" + namespace) as? Bool ?? true
+        automatic = UserDefaults.standard.object(forKey: PreferenceKey.queueSync(namespace)) as? Bool ?? true
         if let data = try? Data(contentsOf: file(namespace)),
             let saved = try? JSONDecoder().decode(ListeningSession.self, from: data), saved.isValid
         {
@@ -108,7 +108,7 @@ final class ListeningSessionStore {
     func remove(instance: Instance) {
         let namespace = DownloadKey.namespace(for: instance)
         try? FileManager.default.removeItem(at: file(namespace))
-        UserDefaults.standard.removeObject(forKey: "queueSync-" + namespace)
+        UserDefaults.standard.removeObject(forKey: PreferenceKey.queueSync(namespace))
     }
 
     private func file(_ namespace: String) -> URL { directory.appendingPathComponent(namespace + ".json") }

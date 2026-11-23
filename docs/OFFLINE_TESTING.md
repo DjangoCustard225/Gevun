@@ -13,7 +13,7 @@ This creates its own temporary library, generated audio, random credentials, and
 On a device:
 
 - Download an album in each available format. Test the lowest and highest bitrates. Confirm progress, cancellation, retry, and Wi-Fi-only behavior.
-- Enable airplane mode, close and reopen Gevun, and use the Downloaded filters. Play songs, navigate a partially downloaded album, and check cached artwork and lyrics.
+- Enable airplane mode, close and reopen Gevun, and open Library → Downloaded. Play songs, navigate a partially downloaded album, and check cached artwork and lyrics.
 - Seek forward and backward repeatedly, tap synced lyrics, skip tracks, repeat, and use lock-screen controls. Check the timeline against audible playback.
 - Lock the device during transfers. Reopen after background completion and verify the saved library. After explicitly force-quitting, reopen the app to recover pending transfers.
 - Interrupt the network during a download, reconnect, and retry. Change the Wi-Fi-only setting during a transfer. Queue a large album and confirm only two transfers run concurrently.

@@ -39,6 +39,7 @@ final class PlayerPresenterController: UIViewController {
             }
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     override func loadView() {
@@ -118,6 +119,7 @@ private final class PlayerSurfaceController: UIViewController, UIGestureRecogniz
         super.init(nibName: nil, bundle: nil)
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
 

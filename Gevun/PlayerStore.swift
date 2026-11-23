@@ -455,7 +455,7 @@ final class PlayerStore: ObservableObject {
         }
         publishTimeline()
         if !scrobbled, duration > 30, timeline.listeningTime >= min(duration / 2, 240),
-            UserDefaults.standard.bool(forKey: "scrobbleEnabled"), let song = current, let api
+            UserDefaults.standard.bool(forKey: PreferenceKey.scrobbleEnabled), let song = current, let api
         {
             scrobbled = true
             Task { try? await api.scrobble(song.id) }

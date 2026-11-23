@@ -101,7 +101,7 @@ struct AlbumDetailView: View {
         let multipleDiscs = hasMultipleDiscs
         let albumArtist = displayedAlbum.artistName
         return LazyVStack(alignment: .leading, spacing: 0) {
-            Divider().overlay(theme.border)
+            RowDivider()
             ForEach(Array(songs.enumerated()), id: \.element.id) { index, song in
                 VStack(alignment: .leading, spacing: 0) {
                     if multipleDiscs, index == 0 || songs[index - 1].discNumber != song.discNumber {
@@ -114,7 +114,7 @@ struct AlbumDetailView: View {
                     ) {
                         player.play(songs, at: index)
                     }
-                    Divider().overlay(theme.border).padding(.leading, 34)
+                    RowDivider(inset: AlbumTrackRow.dividerInset)
                 }
             }
             Text(songs.summary).font(.caption).foregroundStyle(theme.secondary).padding(.top, 20)
@@ -158,6 +158,8 @@ struct AlbumDetailView: View {
 
 /// A numbered track row, shared by album and playlist pages.
 struct AlbumTrackRow: View {
+    /// Lines dividers up with the title, past the track number.
+    static let dividerInset: CGFloat = 34
     @Environment(\.appTheme) private var theme
     @EnvironmentObject private var interface: PlaybackInterfaceState
     let song: Song

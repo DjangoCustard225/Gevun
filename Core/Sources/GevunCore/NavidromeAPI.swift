@@ -125,8 +125,13 @@ public final class NavidromeAPI: @unchecked Sendable {
         return value
     }
 
+    /// How many items one request asks for. A shorter page means the server has nothing more.
+    public static let albumPageSize = 60
+    public static let songPageSize = 100
+    public static let searchPageSize = 30
+
     public func albums(
-        type: String = "alphabeticalByName", genre: String? = nil, offset: Int = 0, size: Int = 60
+        type: String = "alphabeticalByName", genre: String? = nil, offset: Int = 0, size: Int = albumPageSize
     ) async throws -> [Album] {
         var parameters = [item("type", type), item("offset", offset), item("size", size)]
         if let genre { parameters.append(item("genre", genre)) }
@@ -224,13 +229,14 @@ public final class NavidromeAPI: @unchecked Sendable {
         try await payload(
             "search3",
             [
-                item("query", query), item("albumCount", 30), item("artistCount", 30),
-                item("songCount", 30), item("albumOffset", albumOffset), item("artistOffset", artistOffset),
+                item("query", query), item("albumCount", Self.searchPageSize),
+                item("artistCount", Self.searchPageSize), item("songCount", Self.searchPageSize),
+                item("albumOffset", albumOffset), item("artistOffset", artistOffset),
                 item("songOffset", songOffset),
             ], at: \.searchResult3)
     }
 
-    public func songs(offset: Int = 0, size: Int = 100) async throws -> [Song] {
+    public func songs(offset: Int = 0, size: Int = songPageSize) async throws -> [Song] {
         try await payload(
             "search3",
             [

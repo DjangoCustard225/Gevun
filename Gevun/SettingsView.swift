@@ -4,9 +4,9 @@ import GevunCore
 struct SettingsView: View {
     @Environment(\.appTheme) private var theme
     @Environment(AppStore.self) private var store
-    @AppStorage("scrobbleEnabled") private var scrobble = false
-    @AppStorage(PlaybackSettings.wifiQualityKey) private var wifiQuality = "original"
-    @AppStorage(PlaybackSettings.cellularQualityKey) private var cellularQuality = "original"
+    @AppStorage(PreferenceKey.scrobbleEnabled) private var scrobble = false
+    @AppStorage(PreferenceKey.streamQualityWiFi) private var wifiQuality = PlaybackSettings.defaultQuality
+    @AppStorage(PreferenceKey.streamQualityCellular) private var cellularQuality = PlaybackSettings.defaultQuality
     @State private var editing: Instance?
     @State private var deleting: Instance?
     @State private var testing = false
