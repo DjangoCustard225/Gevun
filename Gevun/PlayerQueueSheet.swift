@@ -71,6 +71,6 @@ private struct PlayerQueueView: View {
                     .frame(maxWidth: .infinity).padding(.vertical, 32).accessibilityElement(children: .combine)
                 }
             }.padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 12)
-        }.scrollIndicators(.hidden).scrollEdgeEffectStyle(.soft, for: .all)
+        }.scrollEdgeEffectStyle(.soft, for: .all)
     }
 }

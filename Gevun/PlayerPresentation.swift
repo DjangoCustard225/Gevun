@@ -298,7 +298,7 @@ struct HostedPlayerView: View {
             .environment(store).environmentObject(store.player).environmentObject(appearance)
             .environmentObject(store.player.interface)
             .environment(\.appTheme, appearance.theme).environment(\.colorScheme, .dark)
-            .tint(appearance.theme.accent).ignoresSafeArea()
+            .tint(appearance.theme.accent).scrollIndicators(.hidden).ignoresSafeArea()
             .task(id: "\(store.sessionID):\(interface.current?.coverArt ?? "")") {
                 await appearance.update(
                     coverArt: interface.current?.coverArt, api: store.api,

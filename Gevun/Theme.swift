@@ -36,6 +36,7 @@ struct RowDivider: View {
 private struct PageBackground: ViewModifier {
     func body(content: Content) -> some View {
         content.background(AppBackground()).scrollContentBackground(.hidden).scrollEdgeEffectStyle(.soft, for: .all)
+            .scrollIndicators(.hidden)
             .toolbarMinimizationBehavior(.onScrollDown, for: .navigationBar)
             // Bars still shrink on scroll, but the page's insets stay put. Otherwise a swipe back that starts
             // with shrunk bars loops forever (iOS 27): new insets move the scroll offset, which resizes the bars.

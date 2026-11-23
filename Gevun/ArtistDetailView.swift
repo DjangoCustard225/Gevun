@@ -177,7 +177,7 @@ struct ArtistDetailView: View {
                         }.buttonStyle(.plain)
                     }
                 }
-            }.scrollIndicators(.hidden).contentMargins(.horizontal, 20, for: .scrollContent)
+            }.contentMargins(.horizontal, 20, for: .scrollContent)
                 .padding(.horizontal, -20).scrollEdgeEffectStyle(.soft, for: .all)
         }
     }

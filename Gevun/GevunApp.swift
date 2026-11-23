@@ -13,6 +13,8 @@ struct GevunApp: App {
                 .environmentObject(store.player.interface)
                 .environmentObject(store.appearance)
                 .preferredColorScheme(.dark)
+                // No scroll bars anywhere; sheets and pushed pages inherit this.
+                .scrollIndicators(.hidden)
         }
     }
 }

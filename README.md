@@ -27,7 +27,7 @@ A music player for your Navidrome library on iPhone and iPad.
 - Add songs to your queue, play next, and repeat tracks or albums.
 - Automatically save your queue and restore it paused, with offline recovery and Navidrome sync.
 - Share listening links for songs and albums when enabled on your server.
-- Switch between multiple Navidrome servers, and start a library scan if you're an admin.
+- Switch between multiple Navidrome servers.
 - A dark interface with colors drawn from your album artwork.
 
 ## Install

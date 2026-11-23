@@ -72,7 +72,7 @@ struct LibraryHomeView: View {
         }
         .navigationTitle("Library")
         .pageBackground()
-        .task(id: "\(store.sessionID):\(store.libraryRevision):\(store.downloads.connected):\(showsRecent)") {
+        .task(id: "\(store.sessionID):\(store.downloads.connected):\(showsRecent)") {
             if showsRecent { await store.loadRecentAlbums() }
         }
         .listeningLinkPresentation()
@@ -177,7 +177,7 @@ struct LibraryView: View {
         .pageBackground()
         .task(
             id:
-                "\(category.rawValue):\(category == .albums ? store.albumOrder.rawValue : ""):\(store.sessionID):\(store.libraryRevision)"
+                "\(category.rawValue):\(category == .albums ? store.albumOrder.rawValue : ""):\(store.sessionID)"
         ) {
             await store.ensureLibrary(category)
         }
