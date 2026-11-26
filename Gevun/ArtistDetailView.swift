@@ -155,13 +155,14 @@ struct ArtistDetailView: View {
                             SongRow(song: topSongs[index]) { store.player.play(topSongs, at: index) }
                         }
                     }
-                    // Each page spans the content width, like the sections above and below it.
-                    .containerRelativeFrame(.horizontal) { width, _ in width - 40 }
+                    // The container width already excludes the 20-point margins, so each page fills the
+                    // content width exactly and the next page starts off screen.
+                    .containerRelativeFrame(.horizontal)
                 }
             }
             .scrollTargetLayout()
         }
-        .scrollTargetBehavior(.paging)
+        .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
         .contentMargins(.horizontal, 20, for: .scrollContent)
         .padding(.horizontal, -20)
     }
