@@ -64,6 +64,16 @@ final class PlayerStore: ObservableObject {
     private var resumePosition: Double?
     private var atEnd = false
     private var endDuringSeek = false
+    /// The next streamed track, opened shortly before it's needed so the change doesn't wait on the server.
+    private var preloaded: (songID: String, quality: String, asset: AVURLAsset)?
+    private var preloadTask: Task<Void, Never>?
+    /// A next song already checked and found on the device, so the check isn't repeated every tick.
+    private var preloadSkippedID: String?
+    /// Automatic reconnects for the current track after its stream broke off.
+    private var recoveryAttempts = 0
+    private var recoveryTask: Task<Void, Never>?
+    private static let maximumRecoveryAttempts = 3
+    let scrobbles = ScrobbleQueue()
     var current: Song? { queue.current }
 
     init(artwork: ArtworkCache, downloads: DownloadStore) {
@@ -101,7 +111,7 @@ final class PlayerStore: ObservableObject {
             store.updateNowPlaying(force: true)
         }
         observeCurrentItem(AVPlayerItem.failedToPlayToEndTimeNotification) { store, _ in
-            store.fail("Playback was interrupted by the server. Try this track again.")
+            store.recover(or: "Playback was interrupted by the server. Try this track again.")
         }
     }
 
@@ -221,7 +231,10 @@ final class PlayerStore: ObservableObject {
     func resume() {
         interacted()
         guard current != nil else { return }
-        if player.currentItem == nil { loadCurrent(startAt: elapsed); return }
+        if player.currentItem == nil || recoveryTask != nil {
+            loadCurrent(startAt: elapsed)
+            return
+        }
         if error != nil {
             loadCurrent()
             return
@@ -312,6 +325,7 @@ final class PlayerStore: ObservableObject {
         player.pause()
         player.replaceCurrentItem(with: nil)
         cancelItemWork()
+        clearPreload()
         mediaArtwork = nil
         artworkRevision = nil
         publication.reset()
@@ -327,6 +341,8 @@ final class PlayerStore: ObservableObject {
     }
 
     private func cancelItemWork() {
+        recoveryTask?.cancel()
+        recoveryTask = nil
         itemStatusObservation = nil
         assetTimingTask?.cancel()
         assetTimingTask = nil
@@ -360,8 +376,9 @@ final class PlayerStore: ObservableObject {
         loadCurrent(startAt: saved.seconds)
     }
 
-    private func loadCurrent(startAt: Double = 0) {
+    private func loadCurrent(startAt: Double = 0, recovering: Bool = false) {
         guard let song = current, let api else { return }
+        if !recovering { recoveryAttempts = 0 }
         let playbackID = UUID()
         self.playbackID = playbackID
         resumePosition = startAt > 0 ? startAt : nil
@@ -388,10 +405,18 @@ final class PlayerStore: ObservableObject {
                 fail("This song isn't downloaded. Connect to your server to play it.")
                 return
             }
-            let asset = AVURLAsset(
-                url: try localURL
-                    ?? api.streamURL(song.id, quality: PlaybackSettings.streamingQuality(onWiFi: downloads.onWiFi)),
-                options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+            let quality = PlaybackSettings.streamingQuality(onWiFi: downloads.onWiFi)
+            let asset: AVURLAsset
+            if localURL == nil, let preloaded, preloaded.songID == song.id,
+                preloaded.quality == quality.storageValue
+            {
+                asset = preloaded.asset
+            } else {
+                asset = AVURLAsset(
+                    url: try localURL ?? api.streamURL(song.id, quality: quality),
+                    options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+            }
+            clearPreload()
             let item = AVPlayerItem(asset: asset)
             itemStatusObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
                 Task { @MainActor in
@@ -403,8 +428,9 @@ final class PlayerStore: ObservableObject {
                         if self.wantsPlayback { self.player.play() }
                     }
                     if item.status == .failed {
-                        self.fail(
-                            "This file couldn't be played. Check the connection or download it again in a supported format."
+                        self.recover(
+                            or:
+                                "This file couldn't be played. Check the connection or download it again in a supported format."
                         )
                     }
                 }
@@ -458,7 +484,78 @@ final class PlayerStore: ObservableObject {
             UserDefaults.standard.bool(forKey: PreferenceKey.scrobbleEnabled), let song = current, let api
         {
             scrobbled = true
-            Task { try? await api.scrobble(song.id) }
+            let connected = downloads.connected
+            Task { await scrobbles.submit(song.id, api: api, connected: connected) }
+        }
+        preloadNextIfNeeded()
+    }
+
+    /// Opens the next track's stream about 20 seconds before this one ends. The file's details are
+    /// ready by the time it starts, which removes most of the pause between streamed tracks.
+    private func preloadNextIfNeeded() {
+        guard wantsPlayback, duration > 0, duration - elapsed < 20, let next = queue.upcoming,
+            next.id != current?.id, next.id != preloadSkippedID, let api, downloads.connected
+        else { return }
+        let quality = PlaybackSettings.streamingQuality(onWiFi: downloads.onWiFi)
+        if let preloaded, preloaded.songID == next.id, preloaded.quality == quality.storageValue { return }
+        guard downloads.localURL(songID: next.id, instance: api.instance) == nil else {
+            preloadSkippedID = next.id
+            return
+        }
+        guard let url = try? api.streamURL(next.id, quality: quality) else { return }
+        let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+        preloadTask?.cancel()
+        preloaded = (next.id, quality.storageValue, asset)
+        preloadTask = Task { _ = try? await asset.load(.isPlayable, .duration) }
+        // The lock screen and mini player then show the next cover immediately too.
+        if let cover = next.coverArt {
+            let artwork = artwork
+            Task { _ = await artwork.image(id: cover, api: api, size: 600) }
+        }
+    }
+
+    private func clearPreload() {
+        preloadTask?.cancel()
+        preloadTask = nil
+        preloaded = nil
+        preloadSkippedID = nil
+    }
+
+    /// A stream that broke off reconnects by itself and carries on from the same point once the
+    /// connection is back. Local files, and streams that keep failing, show `message` instead.
+    private func recover(or message: String) {
+        let streaming = (player.currentItem?.asset as? AVURLAsset)?.url.isFileURL == false
+        guard streaming, wantsPlayback, current != nil, recoveryAttempts < Self.maximumRecoveryAttempts else {
+            fail(message)
+            return
+        }
+        recoveryAttempts += 1
+        let attempt = recoveryAttempts
+        let playbackID = playbackID
+        let position = timeline.elapsed
+        buffering = true
+        recoveryTask?.cancel()
+        recoveryTask = Task { [weak self] in
+            // Wait up to a minute for the connection to return, then back off a little more each attempt.
+            for _ in 0..<120 {
+                guard let self, !Task.isCancelled, self.playbackID == playbackID else { return }
+                if self.downloads.connected { break }
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+            try? await Task.sleep(for: .seconds(attempt))
+            guard let self, !Task.isCancelled, self.playbackID == playbackID else { return }
+            self.recoveryTask = nil
+            if !self.wantsPlayback {
+                // Paused while waiting: drop the broken stream so Play reopens it from here.
+                self.player.replaceCurrentItem(with: nil)
+                self.buffering = false
+                return
+            }
+            guard self.downloads.connected else {
+                self.fail(message)
+                return
+            }
+            self.loadCurrent(startAt: position, recovering: true)
         }
     }
 

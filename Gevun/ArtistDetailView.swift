@@ -130,7 +130,8 @@ struct ArtistDetailView: View {
         }
     }
 
-    /// The server's most played songs for this artist. Hidden when the server can't rank them.
+    /// The server's most played songs for this artist, five to a page, swiping sideways for the next five.
+    /// Hidden when the server can't rank them.
     private var topSongsSection: some View {
         VStack(alignment: .leading, spacing: 4) {
             SectionTitle(title: "Top Songs")
@@ -139,11 +140,30 @@ struct ArtistDetailView: View {
                 ForEach(0..<5, id: \.self) { _ in placeholderRow }
                     .accessibilityHidden(true)
             } else {
-                ForEach(Array(topSongs.prefix(5).enumerated()), id: \.element.id) { index, song in
-                    SongRow(song: song) { store.player.play(topSongs, at: index) }
-                }
+                topSongPages
             }
         }
+    }
+
+    private var topSongPages: some View {
+        let pages = stride(from: 0, to: topSongs.count, by: 5).map { $0..<min($0 + 5, topSongs.count) }
+        return ScrollView(.horizontal) {
+            LazyHStack(alignment: .top, spacing: 16) {
+                ForEach(pages, id: \.self) { page in
+                    VStack(spacing: 0) {
+                        ForEach(page, id: \.self) { index in
+                            SongRow(song: topSongs[index]) { store.player.play(topSongs, at: index) }
+                        }
+                    }
+                    // A sliver of the next page shows, so it's clear there's more to swipe to.
+                    .containerRelativeFrame(.horizontal) { width, _ in width - (pages.count > 1 ? 72 : 40) }
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .scrollTargetBehavior(.viewAligned)
+        .contentMargins(.horizontal, 20, for: .scrollContent)
+        .padding(.horizontal, -20)
     }
 
     /// Same footprint as a `SongRow`: 56-point cover, two lines, 4 points of padding above and below.

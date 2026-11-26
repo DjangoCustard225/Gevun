@@ -432,6 +432,29 @@ final class CoreTests: XCTestCase {
         XCTAssertFalse(queue.advance())
     }
 
+    func testUpcomingMatchesAutomaticAdvance() throws {
+        let songs = try decodeSongs()
+        var queue = PlaybackQueue()
+        XCTAssertNil(queue.upcoming)
+        queue.replace(songs, startingAt: 1)
+        XCTAssertEqual(queue.upcoming?.id, "3")
+        queue.select(2)
+        XCTAssertNil(queue.upcoming)
+        queue.repeatMode = .all
+        XCTAssertEqual(queue.upcoming?.id, "1")
+        queue.repeatMode = .one
+        XCTAssertEqual(queue.upcoming?.id, "3")
+    }
+
+    func testScrobbleSendsTheListenTime() async throws {
+        let api = try fixtureAPI()
+        FixtureProtocol.body = #"{"subsonic-response":{"status":"ok"}}"#
+        try await api.scrobble("s", at: Date(timeIntervalSince1970: 1_700_000_000))
+        let query = try XCTUnwrap(FixtureProtocol.lastRequest?.url?.query)
+        XCTAssertTrue(query.contains("time=1700000000000"))
+        XCTAssertTrue(query.contains("submission=true"))
+    }
+
     func testShuffleRetainsCurrentTrackAndRestoresOrder() throws {
         let songs = try decodeSongs()
         var queue = PlaybackQueue()

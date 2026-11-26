@@ -45,6 +45,8 @@ final class AppStore {
     @ObservationIgnored private var loadedAlbumOrder: AlbumOrder?
     @ObservationIgnored private var playlistsToken = UUID()
     @ObservationIgnored private var recentAlbumsKey: String?
+    /// False until this session's saved lists have been read, so nothing overwrites them with empty ones.
+    @ObservationIgnored private var snapshotReady = false
 
     init() {
         let downloads = DownloadStore()
@@ -64,6 +66,7 @@ final class AppStore {
                 downloadNamespace = DownloadKey.namespace(for: instance)
                 api = NavidromeAPI(instance: instance)
                 player.configure(api: api)
+                restoreSnapshot()
             }
         } catch { notice = error.localizedDescription }
         downloads.configure(instances: instances)
@@ -97,6 +100,7 @@ final class AppStore {
         UserDefaults.standard.set(id.uuidString, forKey: PreferenceKey.activeInstance)
         player.configure(api: api)
         clearLibrary()
+        restoreSnapshot()
     }
 
     func remove(_ id: UUID) throws {
@@ -118,7 +122,12 @@ final class AppStore {
                 clearLibrary()
             }
         }
-        if let removed { player.listening.remove(instance: removed) }
+        if let removed {
+            let namespace = DownloadKey.namespace(for: removed)
+            Task { await ServerCache.shared.remove(namespace: namespace) }
+            player.listening.remove(instance: removed)
+            player.scrobbles.remove(namespace: DownloadKey.namespace(for: removed))
+        }
     }
 
     private func clearLibrary() {
@@ -143,9 +152,47 @@ final class AppStore {
         playlistsLoaded = false
         playlistsToken = UUID()
         playlistRevision = UUID()
+        snapshotReady = false
+        offlinePlaylistIDs = []
         newPlaylistRequest = nil
         serverVersion = ""
         artwork.clear()
+    }
+
+    /// Shows this server's lists from the last session while fresh copies load. Lists that have
+    /// already arrived from the server are left alone.
+    private func restoreSnapshot() {
+        guard let namespace = downloadNamespace else { return }
+        offlinePlaylistIDs = Set(
+            UserDefaults.standard.stringArray(forKey: PreferenceKey.offlinePlaylists(namespace)) ?? [])
+        let session = sessionID
+        Task {
+            let snapshot = await ServerCache.shared.load(LibrarySnapshot.self, name: "library", namespace: namespace)
+            guard sessionID == session else { return }
+            snapshotReady = true
+            guard let snapshot else { return }
+            if albums.isEmpty, snapshot.albumOrder == albumOrder.rawValue {
+                albums = snapshot.albums
+                albumOffset = albums.count
+            }
+            if artists.isEmpty { artists = snapshot.artists }
+            if songs.isEmpty {
+                songs = snapshot.songs
+                songOffset = songs.count
+            }
+            if recentAlbums.isEmpty { recentAlbums = snapshot.recentAlbums }
+            if playlists.isEmpty { playlists = snapshot.playlists }
+        }
+    }
+
+    /// Saves the lists as they are now, for the next launch.
+    private func saveSnapshot() {
+        guard snapshotReady, let namespace = downloadNamespace else { return }
+        let snapshot = LibrarySnapshot(
+            albumOrder: loadedAlbumOrder?.rawValue, albums: Array(albums.prefix(LibrarySnapshot.limit)),
+            artists: artists, songs: Array(songs.prefix(LibrarySnapshot.limit)), recentAlbums: recentAlbums,
+            playlists: playlists)
+        Task { await ServerCache.shared.save(snapshot, name: "library", namespace: namespace) }
     }
 
     func ensureLibrary(_ category: LibraryCategory) async {
@@ -194,6 +241,7 @@ final class AppStore {
                 songOffset = offset + page.count
             }
             libraryLoaded.insert(category)
+            saveSnapshot()
         } catch {
             if libraryRevisions[category] == revision, self.api === api, !Task.isCancelled {
                 libraryErrors[category] = friendlyError(error)
@@ -212,26 +260,41 @@ final class AppStore {
         else { return }
         recentAlbums = page
         recentAlbumsKey = key
+        saveSnapshot()
     }
 
-    func playAlbum(_ album: Album, shuffle: Bool = false) async {
-        guard let api else { return }
+    func playAlbum(_ album: Album, shuffle: Bool = false, downloadedOnly: Bool = false) async {
+        if let tracks = await tracks(of: album, downloadedOnly: downloadedOnly) {
+            player.start(tracks, shuffle: shuffle)
+        }
+    }
+
+    /// Adds an album's songs right after the current song, or at the end of the queue.
+    func queueAlbum(_ album: Album, next: Bool, downloadedOnly: Bool = false) async {
+        if let tracks = await tracks(of: album, downloadedOnly: downloadedOnly) { player.add(tracks, next: next) }
+    }
+
+    /// An album's songs from the server, or its downloaded songs when offline or asked for.
+    /// Shows a notice and returns nil when there's nothing to play.
+    private func tracks(of album: Album, downloadedOnly: Bool) async -> [Song]? {
+        guard let api else { return nil }
         let session = sessionID
         let saved = downloads.savedSongs(albumID: album.id, namespace: DownloadKey.namespace(for: api.instance))
         var tracks = saved
         var failure: String?
-        if downloads.connected {
+        if downloads.connected && !downloadedOnly {
             // Downloaded songs stand in when the server can't be reached.
             do { tracks = try await api.album(album.id).songs } catch { failure = friendlyError(error) }
-            guard sessionID == session, !Task.isCancelled else { return }
+            guard sessionID == session, !Task.isCancelled else { return nil }
         }
         if failure != nil, saved.isEmpty {
             notice = failure
         } else if tracks.isEmpty {
             notice = "This album has no available tracks."
         } else {
-            player.start(tracks, shuffle: shuffle)
+            return tracks
         }
+        return nil
     }
 
     func downloadAlbum(_ album: Album) async {
@@ -290,6 +353,7 @@ final class AppStore {
             guard playlistsToken == token, self.api === api, !Task.isCancelled else { return }
             playlists = values.sorted { ($0.changedDate ?? .distantPast) > ($1.changedDate ?? .distantPast) }
             playlistsLoaded = true
+            saveSnapshot()
         } catch {
             guard playlistsToken == token, self.api === api, !Task.isCancelled else { return }
             playlistsError = friendlyError(error)
@@ -339,6 +403,48 @@ final class AppStore {
         } catch {
             if sessionID == session, !Task.isCancelled { notice = friendlyError(error) }
         }
+    }
+
+    // MARK: Playlists kept downloaded
+
+    /// Playlists this account keeps on the device. New songs added to them download automatically.
+    private(set) var offlinePlaylistIDs: Set<String> = []
+
+    func keepsDownloaded(_ playlist: Playlist) -> Bool { offlinePlaylistIDs.contains(playlist.id) }
+
+    func setKeepsDownloaded(_ keep: Bool, _ playlist: Playlist, songs: [Song]) {
+        guard let namespace = downloadNamespace else { return }
+        if keep { offlinePlaylistIDs.insert(playlist.id) } else { offlinePlaylistIDs.remove(playlist.id) }
+        UserDefaults.standard.set(Array(offlinePlaylistIDs), forKey: PreferenceKey.offlinePlaylists(namespace))
+        if keep { syncOfflinePlaylist(playlist.id, songs: songs) }
+    }
+
+    /// Saves a kept playlist's song list for offline use and downloads any songs not yet on the device.
+    func syncOfflinePlaylist(_ id: String, songs: [Song]) {
+        guard offlinePlaylistIDs.contains(id), let api else { return }
+        let namespace = DownloadKey.namespace(for: api.instance)
+        Task { await ServerCache.shared.save(songs, name: "playlist-" + id, namespace: namespace) }
+        let missing = songs.uniqued().filter {
+            !downloads.savedKeys.contains(DownloadKey(namespace: namespace, songID: $0.id))
+        }
+        if !missing.isEmpty {
+            downloads.enqueue(missing, instance: api.instance, quality: downloads.quality(namespace: namespace))
+        }
+    }
+
+    /// Checks every kept playlist for new songs. Runs when the app connects to the server.
+    func syncOfflinePlaylists() async {
+        guard let api, downloads.connected else { return }
+        for id in offlinePlaylistIDs {
+            guard let playlist = try? await api.playlist(id), self.api === api, !Task.isCancelled else { continue }
+            syncOfflinePlaylist(id, songs: playlist.songs)
+        }
+    }
+
+    /// A kept playlist's songs as last saved, for opening it offline.
+    func savedPlaylistSongs(_ id: String) async -> [Song]? {
+        guard offlinePlaylistIDs.contains(id), let namespace = downloadNamespace else { return nil }
+        return await ServerCache.shared.load([Song].self, name: "playlist-" + id, namespace: namespace)
     }
 
     /// Runs a playlist change on the server, then refreshes the list and any open playlist page.

@@ -114,6 +114,13 @@ struct PlaylistDetailView: View {
                         store.downloadSelection = DownloadSelection(songs: songs, album: nil, instance: instance)
                     }
                 }.disabled(songs.isEmpty)
+                Toggle(
+                    "Keep Downloaded", systemImage: "arrow.down.circle.dotted",
+                    isOn: Binding(
+                        get: { store.keepsDownloaded(shown) },
+                        set: { store.setKeepsDownloaded($0, shown, songs: songs) })
+                )
+                .disabled(detail == nil)
             }
             if editable {
                 Section {
@@ -152,8 +159,13 @@ struct PlaylistDetailView: View {
         loading = true
         message = nil
         defer { if revision == token { loading = false } }
+        // Kept playlists open from their saved copy, so they work offline and show at once.
+        if detail == nil, let saved = await store.savedPlaylistSongs(playlist.id) {
+            guard revision == token else { return }
+            songs = saved
+        }
         guard store.downloads.connected else {
-            if detail == nil { message = "Connect to your server to load this playlist." }
+            if detail == nil && songs.isEmpty { message = "Connect to your server to load this playlist." }
             return
         }
         do {
@@ -161,8 +173,11 @@ struct PlaylistDetailView: View {
             guard !Task.isCancelled, revision == token, store.api === api else { return }
             detail = value
             songs = value.songs
+            store.syncOfflinePlaylist(playlist.id, songs: value.songs)
         } catch {
-            if !Task.isCancelled, revision == token, store.api === api { message = friendlyError(error) }
+            if !Task.isCancelled, revision == token, store.api === api, songs.isEmpty {
+                message = friendlyError(error)
+            }
         }
     }
 }

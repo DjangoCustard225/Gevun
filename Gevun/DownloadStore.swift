@@ -10,6 +10,8 @@ final class DownloadStore {
         didSet {
             let keys = Set(library.copies.map(\.key))
             if keys != savedKeys { savedKeys = keys }
+            sortedCopies = [:]
+            sortedAlbums = [:]
         }
     }
     private(set) var savedKeys: Set<DownloadKey> = []
@@ -39,6 +41,9 @@ final class DownloadStore {
     @ObservationIgnored private var configurationRevision = UUID()
     @ObservationIgnored private var backgroundEventsFinished = false
     @ObservationIgnored private var backgroundCompletion: (() -> Void)?
+    /// Sorted lists per server, kept until the library changes, so pages don't re-sort on every redraw.
+    @ObservationIgnored private var sortedCopies: [String: [OfflineSong]] = [:]
+    @ObservationIgnored private var sortedAlbums: [String: [Album]] = [:]
 
     static let sessionIdentifier = "app.gevun.music.downloads"
 
@@ -143,9 +148,24 @@ final class DownloadStore {
         }
     }
 
+    /// Saved songs for one server, by title.
     func copies(namespace: String) -> [OfflineSong] {
-        library.copies.filter { $0.key.namespace == namespace }
+        // Reading `library` first keeps views observing it even when the sorted copy is reused.
+        let copies = library.copies
+        if let sorted = sortedCopies[namespace] { return sorted }
+        let sorted = copies.filter { $0.key.namespace == namespace }
             .sorted { $0.song.title.localizedStandardCompare($1.song.title) == .orderedAscending }
+        sortedCopies[namespace] = sorted
+        return sorted
+    }
+
+    /// Albums with at least one saved song for one server, by name.
+    func downloadedAlbums(namespace: String) -> [Album] {
+        let library = library
+        if let sorted = sortedAlbums[namespace] { return sorted }
+        let albums = library.downloadedAlbums(namespace: namespace)
+        sortedAlbums[namespace] = albums
+        return albums
     }
 
     func localURL(songID: String, instance: Instance) -> URL? {
@@ -171,7 +191,7 @@ final class DownloadStore {
     }
 
     func savedSongs(albumID: String, namespace: String) -> [Song] {
-        copies(namespace: namespace).map(\.song).filter { $0.albumId == albumID }.sorted {
+        library.copies.lazy.filter { $0.key.namespace == namespace && $0.song.albumId == albumID }.map(\.song).sorted {
             ($0.discNumber ?? 1, $0.track ?? 0, $0.title) < ($1.discNumber ?? 1, $1.track ?? 0, $1.title)
         }
     }

@@ -55,6 +55,13 @@ struct RootView: View {
             // Song menus inside the player's queue sheet present their own prompt.
             .newPlaylistPrompt(isActive: !interface.expanded)
             .task(id: store.sessionID) { await store.ensurePlaylists() }
+            // Sends listens saved while offline as soon as the server is reachable.
+            .task(id: "\(store.sessionID):\(store.downloads.connected)") {
+                guard store.downloads.connected, let api = store.api else { return }
+                await store.player.scrobbles.flush(api: api)
+                // Kept playlists pick up songs added on other devices.
+                await store.syncOfflinePlaylists()
+            }
             .onChange(of: store.sessionID) { _, _ in
                 store.downloadSelection = nil
                 searchPresented = false; searchQuery = ""; selection = .library

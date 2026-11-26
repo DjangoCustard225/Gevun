@@ -56,16 +56,18 @@ struct AlbumActions: View {
     var body: some View {
         Button("Play", systemImage: "play.fill") { play(shuffle: false) }
         Button("Shuffle", systemImage: "shuffle") { play(shuffle: true) }
+        Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { queue(next: true) }
+        Button("Add to queue", systemImage: "text.badge.plus") { queue(next: false) }
         Button("Download", systemImage: "arrow.down.circle") { Task { await store.downloadAlbum(album) } }
         FavoriteButton(id: album.id, starred: album.starred, kind: .album)
         ServerShareButton(ids: [album.id])
     }
 
     private func play(shuffle: Bool) {
-        if downloadedOnly, let namespace = store.downloadNamespace {
-            store.player.start(store.downloads.savedSongs(albumID: album.id, namespace: namespace), shuffle: shuffle)
-        } else {
-            Task { await store.playAlbum(album, shuffle: shuffle) }
-        }
+        Task { await store.playAlbum(album, shuffle: shuffle, downloadedOnly: downloadedOnly) }
+    }
+
+    private func queue(next: Bool) {
+        Task { await store.queueAlbum(album, next: next, downloadedOnly: downloadedOnly) }
     }
 }

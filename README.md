@@ -16,11 +16,11 @@ A music player for your Navidrome library on iPhone and iPad.
 
 - Browse albums, artists, songs, and genres, or search your library.
 - Choose which sections the Library page shows.
-- Favorite songs, albums, and artists, synced with Navidrome.
-- Create, edit, and play playlists.
+- Favorite songs, albums, and artists, synced with Navidrome and available offline.
+- Create, edit, and play playlists, and keep them downloaded as they change.
 - See an artist's top songs, biography, and similar artists.
 - Stream in original quality or a lower quality, set separately for Wi-Fi and mobile data.
-- Background playback and lock-screen controls.
+- Background playback and lock-screen controls. Streams carry on by themselves after a dropped connection.
 - Follow synced lyrics and tap a line to jump to it.
 - Download songs and albums for offline listening, in original quality or a smaller supported format.
 - Export downloaded songs to Files or share them with other apps.

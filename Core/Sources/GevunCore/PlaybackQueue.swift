@@ -20,6 +20,14 @@ public struct PlaybackQueue: Codable, Sendable {
             self.index = 0
         }
     }
+    /// The song an automatic advance would play next, if any.
+    public var upcoming: Song? {
+        guard !songs.isEmpty else { return nil }
+        if repeatMode == .one { return current }
+        if index + 1 < songs.count { return songs[index + 1] }
+        return repeatMode == .all ? songs.first : nil
+    }
+
     public mutating func advance(automatic: Bool = false) -> Bool {
         guard !songs.isEmpty else { return false }
         if automatic && repeatMode == .one { return true }

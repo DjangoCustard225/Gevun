@@ -294,10 +294,11 @@ public final class NavidromeAPI: @unchecked Sendable {
         return [StructuredLyrics(displayArtist: lyrics.artist, displayTitle: lyrics.title, line: lines)]
     }
 
-    public func scrobble(_ id: String) async throws {
+    /// Reports a finished listen. `date` is when it was played, so listens saved offline keep their time.
+    public func scrobble(_ id: String, at date: Date = Date()) async throws {
         _ = try await request(
             "scrobble",
-            [item("id", id), item("submission", "true"), item("time", Int(Date().timeIntervalSince1970 * 1000))])
+            [item("id", id), item("submission", "true"), item("time", Int(date.timeIntervalSince1970 * 1000))])
     }
 
     public func streamURL(_ id: String, quality: DownloadQuality = DownloadQuality()) throws -> URL {

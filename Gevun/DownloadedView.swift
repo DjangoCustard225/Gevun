@@ -14,7 +14,7 @@ struct DownloadedView: View {
 
     var body: some View {
         let copies = store.downloads.copies(namespace: namespace)
-        let albums = store.downloads.library.downloadedAlbums(namespace: namespace)
+        let albums = store.downloads.downloadedAlbums(namespace: namespace)
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Picker("Downloaded", selection: $kind) {

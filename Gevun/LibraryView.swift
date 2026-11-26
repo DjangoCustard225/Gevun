@@ -37,6 +37,14 @@ enum LibrarySection: String, CaseIterable, Identifiable {
     static func storage(for hidden: Set<Self>) -> String {
         allCases.filter(hidden.contains).map(\.rawValue).joined(separator: ",")
     }
+
+    /// The links at the top of the Library page, in the user's order. Sections added in a later
+    /// version join at the end of their default place. Recently Added is a shelf and always comes last.
+    static func links(in stored: String) -> [Self] {
+        let saved = stored.split(separator: ",").compactMap { Self(rawValue: String($0)) }
+        let links = allCases.filter { $0 != .recentlyAdded }
+        return saved.filter(links.contains) + links.filter { !saved.contains($0) }
+    }
 }
 
 /// The Library tab: links into the library, then the newest albums.
@@ -44,10 +52,11 @@ struct LibraryHomeView: View {
     @Environment(\.appTheme) private var theme
     @Environment(AppStore.self) private var store
     @AppStorage(PreferenceKey.hiddenLibrarySections) private var hiddenSections = ""
+    @AppStorage(PreferenceKey.librarySectionOrder) private var sectionOrder = ""
 
     var body: some View {
         let hidden = LibrarySection.hidden(in: hiddenSections)
-        let links = LibrarySection.allCases.filter { $0 != .recentlyAdded && !hidden.contains($0) }
+        let links = LibrarySection.links(in: sectionOrder).filter { !hidden.contains($0) }
         let showsRecent = !hidden.contains(.recentlyAdded)
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
@@ -107,22 +116,43 @@ struct LibraryHomeView: View {
     }
 }
 
-/// Settings > Library: which sections the Library page shows.
+/// Settings > Library: which sections the Library page shows, and in what order.
 struct LibrarySectionsView: View {
     @Environment(\.appTheme) private var theme
     @AppStorage(PreferenceKey.hiddenLibrarySections) private var hiddenSections = ""
+    @AppStorage(PreferenceKey.librarySectionOrder) private var sectionOrder = ""
 
     var body: some View {
         List {
             Section {
-                ForEach(LibrarySection.allCases) { section in
+                ForEach(LibrarySection.links(in: sectionOrder)) { section in
                     Toggle(isOn: binding(section)) { Label(section.title, systemImage: section.symbol) }
                 }
+                .onMove { source, destination in
+                    var links = LibrarySection.links(in: sectionOrder)
+                    links.move(fromOffsets: source, toOffset: destination)
+                    sectionOrder = links.map(\.rawValue).joined(separator: ",")
+                }
             } footer: {
-                Text("Hiding a section only removes it from the Library page. Nothing is deleted.")
+                Text("Drag to reorder. Hiding a section only removes it from the Library page. Nothing is deleted.")
             }
-            .tint(theme.switchTint)
             .listRowBackground(theme.surface)
+            Section {
+                Toggle(isOn: binding(.recentlyAdded)) {
+                    Label(LibrarySection.recentlyAdded.title, systemImage: LibrarySection.recentlyAdded.symbol)
+                }
+            }
+            .listRowBackground(theme.surface)
+        }
+        .tint(theme.switchTint)
+        // Always shows the reorder handles; the switches keep working alongside them.
+        .environment(\.editMode, .constant(.active))
+        .toolbar {
+            if !sectionOrder.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Reset Order") { sectionOrder = "" }
+                }
+            }
         }
         .navigationTitle("Library").navigationBarTitleDisplayMode(.inline)
         .pageBackground()

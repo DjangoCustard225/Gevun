@@ -8,9 +8,13 @@ enum PreferenceKey {
     static let streamQualityWiFi = "streamQualityWiFi"
     static let streamQualityCellular = "streamQualityCellular"
     static let hiddenLibrarySections = "hiddenLibrarySections"
+    static let librarySectionOrder = "librarySectionOrder"
+    static let favoritesOrder = "favoritesOrder"
     static let downloadsWiFiOnly = "downloadsWiFiOnly"
     /// Automatic queue sync is chosen per account.
     static func queueSync(_ namespace: String) -> String { "queueSync-" + namespace }
+    /// Playlists kept downloaded and in sync, per account.
+    static func offlinePlaylists(_ namespace: String) -> String { "offlinePlaylists-" + namespace }
     /// Settings from older versions that are no longer read.
     static let retired = ["streamBitRate"]
 }

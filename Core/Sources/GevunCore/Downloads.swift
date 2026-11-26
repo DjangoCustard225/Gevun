@@ -176,11 +176,12 @@ public struct DownloadLibrary: Codable, Sendable {
 
     public func downloadedAlbums(namespace: String) -> [Album] {
         let songs = copies.filter { $0.key.namespace == namespace }.map(\.song)
+        // One lookup table instead of a search through every saved album per group.
+        let saved = Dictionary(
+            albums.filter { $0.namespace == namespace }.map { ($0.album.id, $0.album) }, uniquingKeysWith: { $1 })
         return Dictionary(grouping: songs, by: { $0.albumId ?? "" }).compactMap { id, tracks in
             guard !id.isEmpty else { return nil }
-            if let album = albums.first(where: { $0.namespace == namespace && $0.album.id == id })?.album {
-                return album
-            }
+            if let album = saved[id] { return album }
             guard let first = tracks.first else { return nil }
             return Album(
                 id: id, name: first.album ?? "Unknown album", artist: first.artistName,
