@@ -148,20 +148,20 @@ struct ArtistDetailView: View {
     private var topSongPages: some View {
         let pages = stride(from: 0, to: topSongs.count, by: 5).map { $0..<min($0 + 5, topSongs.count) }
         return ScrollView(.horizontal) {
-            LazyHStack(alignment: .top, spacing: 16) {
+            LazyHStack(alignment: .top, spacing: 40) {
                 ForEach(pages, id: \.self) { page in
                     VStack(spacing: 0) {
                         ForEach(page, id: \.self) { index in
                             SongRow(song: topSongs[index]) { store.player.play(topSongs, at: index) }
                         }
                     }
-                    // A sliver of the next page shows, so it's clear there's more to swipe to.
-                    .containerRelativeFrame(.horizontal) { width, _ in width - (pages.count > 1 ? 72 : 40) }
+                    // Each page spans the content width, like the sections above and below it.
+                    .containerRelativeFrame(.horizontal) { width, _ in width - 40 }
                 }
             }
             .scrollTargetLayout()
         }
-        .scrollTargetBehavior(.viewAligned)
+        .scrollTargetBehavior(.paging)
         .contentMargins(.horizontal, 20, for: .scrollContent)
         .padding(.horizontal, -20)
     }
