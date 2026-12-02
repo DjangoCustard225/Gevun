@@ -10,6 +10,8 @@ else {
 }
 let sources = (fm.enumerator(atPath: "Gevun")?.allObjects as? [String] ?? [])
     .filter { $0.hasSuffix(".swift") }.sorted().map { "Gevun/" + $0 }
+let uiTestSources = (fm.enumerator(atPath: "GevunUITests")?.allObjects as? [String] ?? [])
+    .filter { $0.hasSuffix(".swift") }.sorted().map { "GevunUITests/" + $0 }
 func id(_ value: Int) -> String { String(format: "%024X", value) }
 var objects: [String] = []
 var sourceRefs: [String] = []
@@ -23,6 +25,27 @@ for (index, path) in sources.enumerated() {
     sourceRefs.append(ref)
     sourceBuilds.append(build)
 }
+// The UI tests (screenshot tour) build only for testing, so the app's Release build is unchanged.
+var uiTestRefs: [String] = []
+var uiTestBuilds: [String] = []
+for (index, path) in uiTestSources.enumerated() {
+    let ref = id(500 + index), build = id(600 + index)
+    objects.append(
+        "\(ref) = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = \"\(path)\"; sourceTree = SOURCE_ROOT; };"
+    )
+    objects.append("\(build) = {isa = PBXBuildFile; fileRef = \(ref); };")
+    uiTestRefs.append(ref)
+    uiTestBuilds.append(build)
+}
+objects += [
+    "\(id(20)) = {isa = PBXNativeTarget; buildConfigurationList = \(id(26)); buildPhases = (\(id(21)), \(id(22))); buildRules = (); dependencies = (\(id(23))); name = GevunUITests; productName = GevunUITests; productReference = \(id(24)); productType = \"com.apple.product-type.bundle.ui-testing\"; };",
+    "\(id(21)) = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (\(uiTestBuilds.joined(separator: ","))); runOnlyForDeploymentPostprocessing = 0; };",
+    "\(id(22)) = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };",
+    "\(id(23)) = {isa = PBXTargetDependency; target = \(id(4)); targetProxy = \(id(25)); };",
+    "\(id(24)) = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = GevunUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };",
+    "\(id(25)) = {isa = PBXContainerItemProxy; containerPortal = \(id(1)); proxyType = 1; remoteGlobalIDString = \(id(4)); remoteInfo = Gevun; };",
+    "\(id(26)) = {isa = XCConfigurationList; buildConfigurations = (\(id(27)), \(id(28))); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };",
+]
 objects += [
     "\(id(300)) = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Gevun/Assets.xcassets; sourceTree = SOURCE_ROOT; };",
     "\(id(301)) = {isa = PBXBuildFile; fileRef = \(id(300)); };",
@@ -37,9 +60,9 @@ objects += [
     "\(id(310)) = {isa = PBXBuildFile; fileRef = \(id(309)); };",
     "\(id(400)) = {isa = XCLocalSwiftPackageReference; relativePath = Core; };",
     "\(id(401)) = {isa = XCSwiftPackageProductDependency; package = \(id(400)); productName = GevunCore; };",
-    "\(id(1)) = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = YES; LastUpgradeCheck = 2700; }; buildConfigurationList = \(id(10)); compatibilityVersion = \"Xcode 14.0\"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = \(id(2)); productRefGroup = \(id(3)); projectDirPath = \"\"; projectRoot = \"\"; packageReferences = (\(id(400))); targets = (\(id(4))); };",
-    "\(id(2)) = {isa = PBXGroup; children = (\((sourceRefs + [id(300), id(302), id(304), id(307), id(309), id(3)]).joined(separator: ","))); sourceTree = \"<group>\"; };",
-    "\(id(3)) = {isa = PBXGroup; children = (\(id(305))); name = Products; sourceTree = \"<group>\"; };",
+    "\(id(1)) = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = YES; LastUpgradeCheck = 2700; }; buildConfigurationList = \(id(10)); compatibilityVersion = \"Xcode 14.0\"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = \(id(2)); productRefGroup = \(id(3)); projectDirPath = \"\"; projectRoot = \"\"; packageReferences = (\(id(400))); targets = (\(id(4)), \(id(20))); };",
+    "\(id(2)) = {isa = PBXGroup; children = (\((sourceRefs + uiTestRefs + [id(300), id(302), id(304), id(307), id(309), id(3)]).joined(separator: ","))); sourceTree = \"<group>\"; };",
+    "\(id(3)) = {isa = PBXGroup; children = (\(id(305)), \(id(24))); name = Products; sourceTree = \"<group>\"; };",
     "\(id(4)) = {isa = PBXNativeTarget; buildConfigurationList = \(id(11)); buildPhases = (\(id(5)), \(id(6)), \(id(7))); buildRules = (); dependencies = (); name = Gevun; packageProductDependencies = (\(id(401))); productName = Gevun; productReference = \(id(305)); productType = \"com.apple.product-type.application\"; };",
     "\(id(5)) = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (\(sourceBuilds.joined(separator: ","))); runOnlyForDeploymentPostprocessing = 0; };",
     "\(id(6)) = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (\(id(306))); runOnlyForDeploymentPostprocessing = 0; };",
@@ -61,6 +84,10 @@ for (index, name) in ["Debug", "Release"].enumerated() {
         "\(id(12 + index)) = {isa = XCBuildConfiguration; buildSettings = {\(projectSettings)}; name = \(name); };")
     objects.append(
         "\(id(14 + index)) = {isa = XCBuildConfiguration; buildSettings = {\(appSettings)}; name = \(name); };")
+    let uiTestSettings =
+        "CODE_SIGN_STYLE = Automatic; GENERATE_INFOPLIST_FILE = YES; PRODUCT_BUNDLE_IDENTIFIER = app.gevun.music.uitests; PRODUCT_NAME = \"$(TARGET_NAME)\"; TARGETED_DEVICE_FAMILY = \"1,2\"; TEST_TARGET_NAME = Gevun; LD_RUNPATH_SEARCH_PATHS = \"$(inherited) @executable_path/Frameworks @loader_path/Frameworks\";"
+    objects.append(
+        "\(id(27 + index)) = {isa = XCBuildConfiguration; buildSettings = {\(uiTestSettings)}; name = \(name); };")
 }
 try fm.createDirectory(atPath: "Gevun.xcodeproj", withIntermediateDirectories: true)
 let project =
@@ -71,11 +98,13 @@ let schemeDir = "Gevun.xcodeproj/xcshareddata/xcschemes"
 try fm.createDirectory(atPath: schemeDir, withIntermediateDirectories: true)
 let reference =
     "<BuildableReference BuildableIdentifier=\"primary\" BlueprintIdentifier=\"\(id(4))\" BuildableName=\"Gevun.app\" BlueprintName=\"Gevun\" ReferencedContainer=\"container:Gevun.xcodeproj\"/>"
+let uiTestReference =
+    "<BuildableReference BuildableIdentifier=\"primary\" BlueprintIdentifier=\"\(id(20))\" BuildableName=\"GevunUITests.xctest\" BlueprintName=\"GevunUITests\" ReferencedContainer=\"container:Gevun.xcodeproj\"/>"
 let scheme = """
     <?xml version="1.0" encoding="UTF-8"?>
     <Scheme LastUpgradeVersion="2700" version="1.3">
-    <BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES"><BuildActionEntries><BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="YES" buildForArchiving="YES" buildForAnalyzing="YES">\(reference)</BuildActionEntry></BuildActionEntries></BuildAction>
-    <TestAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.IDEFoundation.Launcher.LLDB" shouldUseLaunchSchemeArgsEnv="YES"><Testables/></TestAction>
+    <BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES"><BuildActionEntries><BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="YES" buildForArchiving="YES" buildForAnalyzing="YES">\(reference)</BuildActionEntry><BuildActionEntry buildForTesting="YES" buildForRunning="NO" buildForProfiling="NO" buildForArchiving="NO" buildForAnalyzing="NO">\(uiTestReference)</BuildActionEntry></BuildActionEntries></BuildAction>
+    <TestAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.IDEFoundation.Launcher.LLDB" shouldUseLaunchSchemeArgsEnv="YES"><Testables><TestableReference skipped="NO">\(uiTestReference)</TestableReference></Testables></TestAction>
     <LaunchAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.IDEFoundation.Launcher.LLDB" launchStyle="0" useCustomWorkingDirectory="NO" ignoresPersistentStateOnLaunch="NO" debugDocumentVersioning="YES" debugServiceExtension="internal" allowLocationSimulation="YES"><BuildableProductRunnable runnableDebuggingMode="0">\(reference)</BuildableProductRunnable></LaunchAction>
     <ProfileAction buildConfiguration="Release" shouldUseLaunchSchemeArgsEnv="YES" savedToolIdentifier="" useCustomWorkingDirectory="NO" debugDocumentVersioning="YES"><BuildableProductRunnable runnableDebuggingMode="0">\(reference)</BuildableProductRunnable></ProfileAction>
     <AnalyzeAction buildConfiguration="Debug"/>
@@ -83,4 +112,4 @@ let scheme = """
     </Scheme>
     """
 try scheme.write(toFile: schemeDir + "/Gevun.xcscheme", atomically: true, encoding: .utf8)
-print("Generated Gevun.xcodeproj with \(sources.count) Swift files.")
+print("Generated Gevun.xcodeproj with \(sources.count) app and \(uiTestSources.count) UI test Swift files.")

@@ -114,6 +114,7 @@ struct LibraryHomeView: View {
             .padding(.vertical, 14).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("library.\(section.rawValue)")
     }
 }
 

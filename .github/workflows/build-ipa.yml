@@ -27,7 +27,7 @@ jobs:
           swift --version
           xcrun --sdk iphoneos --show-sdk-version
       - name: Check formatting
-        run: swift format lint --strict --recursive Gevun Core/Sources Core/Tests Scripts Package.swift Core/Package.swift
+        run: swift format lint --strict --recursive Gevun GevunUITests Core/Sources Core/Tests Scripts Package.swift Core/Package.swift
       - name: Run core tests
         run: swift test --package-path Core --scratch-path "$RUNNER_TEMP/gevun-core-tests"
       - name: Render native icon appearances

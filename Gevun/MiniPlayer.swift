@@ -22,7 +22,8 @@ struct MiniPlayer: View {
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     }.frame(minHeight: 44).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel(
-                    "Now playing: \(song.title) by \(song.artistName). Open player")
+                    "Now playing: \(song.title) by \(song.artistName). Open player"
+                ).accessibilityIdentifier("mini-player")
                 Button {
                     player.toggle()
                 } label: {

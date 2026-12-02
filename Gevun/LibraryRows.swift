@@ -143,7 +143,7 @@ struct ArtistList: View {
                             ArtistDetailView(artist: artist)
                         } label: {
                             ArtistTile(artist: artist)
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.plain).accessibilityIdentifier("artist-item")
                     }
                 }
             } else {
@@ -154,7 +154,7 @@ struct ArtistList: View {
                                 ArtistDetailView(artist: artist)
                             } label: {
                                 ArtistRow(artist: artist)
-                            }.buttonStyle(.plain)
+                            }.buttonStyle(.plain).accessibilityIdentifier("artist-item")
                             if divided { RowDivider(inset: ArtistRow.dividerInset) }
                         }
                     }

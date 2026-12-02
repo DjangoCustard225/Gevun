@@ -32,6 +32,7 @@ struct AlbumGrid: View {
                     AlbumCard(album: album)
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("album-card")
                 .contextMenu {
                     // Tapping a custom preview only closes the menu, so this opens the album instead.
                     if let openAlbum {

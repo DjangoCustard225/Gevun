@@ -46,6 +46,7 @@ struct PlayButton: View {
                     .offset(x: 2).frame(width: 44, height: 44)
             }
             .accessibilityLabel("Play \(kind)").accessibilityHint("Play songs in \(kind) order")
+            .accessibilityIdentifier("play-all")
             Button {
                 store.player.start(songs, shuffle: true)
             } label: {
