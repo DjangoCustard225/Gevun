@@ -87,9 +87,15 @@ count = 0
 for manifest in work.glob("*-attachments/manifest.json"):
     for test in json.loads(manifest.read_text()):
         for attachment in test.get("attachments", []):
+            suffix = pathlib.Path(attachment["exportedFileName"]).suffix
+            # Xcode also attaches text notes, such as element descriptions after a wait; only
+            # screenshots are kept.
+            if suffix.lower() not in (".png", ".jpg", ".jpeg", ".heic"):
+                continue
             name = attachment.get("suggestedHumanReadableName", attachment["exportedFileName"])
             name = re.sub(r"_\d+_[0-9A-Fa-f-]{36}(?=\.\w+$)", "", name)
-            suffix = pathlib.Path(attachment["exportedFileName"]).suffix
+            # Artifact uploads refuse characters some file systems can't hold.
+            name = re.sub(r'[\\/"*:<>?|\r\n]', "-", name)
             if not name.endswith(suffix):
                 name += suffix
             if attachment.get("isAssociatedWithFailure") or name.startswith("timed-out"):
