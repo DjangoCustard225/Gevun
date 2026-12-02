@@ -24,7 +24,7 @@ enum LibrarySection: String, CaseIterable, Identifiable {
         case .songs: "music.note"
         case .genres: "guitars"
         case .playlists: "music.note.list"
-        case .favorites: "heart"
+        case .favorites: "star"
         case .downloaded: "arrow.down.circle"
         case .recentlyAdded: "clock"
         }

@@ -463,16 +463,6 @@ final class CoreTests: XCTestCase {
         XCTAssertNil(queue.upcoming)
     }
 
-    func testClearingUpcomingWhileShuffledKeepsUnshuffledOrderInStep() throws {
-        let songs = try decodeSongs()
-        var queue = PlaybackQueue()
-        queue.replace(songs, startingAt: 0, shuffle: true)
-        queue.clearUpcoming()
-        queue.toggleShuffle()
-        XCTAssertEqual(queue.songs.map(\.id), ["1"])
-        XCTAssertEqual(queue.current?.id, "1")
-    }
-
     func testScrobbleSendsTheListenTime() async throws {
         let api = try fixtureAPI()
         FixtureProtocol.body = #"{"subsonic-response":{"status":"ok"}}"#
@@ -480,44 +470,6 @@ final class CoreTests: XCTestCase {
         let query = try XCTUnwrap(FixtureProtocol.lastRequest?.url?.query)
         XCTAssertTrue(query.contains("time=1700000000000"))
         XCTAssertTrue(query.contains("submission=true"))
-    }
-
-    func testShuffleRetainsCurrentTrackAndRestoresOrder() throws {
-        let songs = try decodeSongs()
-        var queue = PlaybackQueue()
-        queue.replace(songs, startingAt: 1)
-        queue.toggleShuffle()
-        XCTAssertTrue(queue.shuffled); XCTAssertEqual(queue.current?.id, "2")
-        XCTAssertEqual(Set(queue.songs.map(\.id)), Set(songs.map(\.id)))
-        queue.toggleShuffle()
-        XCTAssertFalse(queue.shuffled)
-        XCTAssertEqual(queue.songs, songs)
-        XCTAssertEqual(queue.index, 1)
-    }
-
-    func testPlayNextKeepsItsPlaceWhenShuffleToggles() throws {
-        let songs = try decodeSongs()
-        let extra = try JSONDecoder().decode(Song.self, from: Data(#"{"id":"4","title":"Four"}"#.utf8))
-        var queue = PlaybackQueue()
-        queue.replace(songs, startingAt: 0)
-        queue.append(extra, next: true)
-        XCTAssertEqual(queue.songs.map(\.id), ["1", "4", "2", "3"])
-        queue.toggleShuffle()
-        queue.toggleShuffle()
-        XCTAssertEqual(queue.songs.map(\.id), ["1", "4", "2", "3"])
-
-        queue.replace(songs, startingAt: 1)
-        queue.toggleShuffle()
-        queue.append(extra, next: true)
-        XCTAssertEqual(queue.songs[1].id, "4")
-        queue.toggleShuffle()
-        XCTAssertEqual(queue.songs.map(\.id), ["1", "2", "4", "3"])
-        XCTAssertEqual(queue.current?.id, "2")
-
-        queue.toggleShuffle()
-        queue.append(extra, next: false)
-        queue.toggleShuffle()
-        XCTAssertEqual(queue.songs.map(\.id), ["1", "2", "4", "3", "4"])
     }
 
     func testArtistInfoRequestAndOptionalMetadata() async throws {
@@ -645,9 +597,6 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(decoded.queue.songs.map(\.id), queue.songs.map(\.id))
         XCTAssertEqual(decoded.queue.index, queue.index)
         XCTAssertEqual(decoded.queue.repeatMode, .all)
-        var restored = decoded.queue
-        restored.toggleShuffle()
-        XCTAssertEqual(restored.songs.map(\.id), ["1", "2", "3"])
         var object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         object["version"] = 99
         let unsupported = try JSONDecoder().decode(

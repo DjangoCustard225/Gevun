@@ -1,6 +1,6 @@
 # Gevun
 
-A music player for your Navidrome library on iPhone and iPad.
+A music player for your Navidrome library on iPhone.
 
 ## Screenshots
 

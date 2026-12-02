@@ -48,7 +48,7 @@ struct FavoriteButton: View {
     var body: some View {
         let favorite = store.isFavorite(id, starred: starred)
         Button(
-            favorite ? "Remove from Favorites" : "Add to Favorites", systemImage: favorite ? "heart.slash" : "heart"
+            favorite ? "Remove from Favorites" : "Add to Favorites", systemImage: favorite ? "star.slash" : "star"
         ) {
             Task { await store.setFavorite(!favorite, id: id, kind: kind) }
         }
@@ -66,7 +66,7 @@ struct FavoriteCircle: View {
         Button {
             Task { await store.setFavorite(!favorite, id: id, kind: kind) }
         } label: {
-            GlassCircle(symbol: favorite ? "heart.fill" : "heart")
+            GlassCircle(symbol: favorite ? "star.fill" : "star")
                 .contentTransition(.symbolEffect(.replace))
         }
         .buttonStyle(.plain)

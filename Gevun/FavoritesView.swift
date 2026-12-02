@@ -67,7 +67,7 @@ struct FavoritesView: View {
                     ProgressView().frame(maxWidth: .infinity).padding(16)
                 } else if isEmpty {
                     ContentUnavailableView(
-                        "No favorite \(kind.rawValue.lowercased())", systemImage: "heart",
+                        "No favorite \(kind.rawValue.lowercased())", systemImage: "star",
                         description: Text("Use Add to Favorites in a menu to keep them here."))
                 } else {
                     switch kind {

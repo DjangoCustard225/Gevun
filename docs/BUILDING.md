@@ -4,11 +4,9 @@
 
 Maintainer builds run in the private `Gevun-Build` repository. Actions are disabled on the public repository.
 
-Push the release commit to both repositories, then open **Gevun-Build → Actions → Build IPA → Run workflow**. The workflow uses GitHub's standard Xcode 27 Mac runner, runs the core tests, and builds an unsigned device app.
+Push the release commit to both repositories, then open **Gevun-Build → Actions → Build IPA → Run workflow**. The workflow uses GitHub's standard Xcode 27 Mac runner, checks formatting, and builds an unsigned device app. It doesn't run the core tests, so run them before pushing (see Checks).
 
 Download the **Gevun** artifact from the completed run and extract `Gevun.ipa`. Sign it with your sideloading tool before installing. Artifacts expire after seven days.
-
-The **Gevun-icon-previews** artifact contains the default, dark, clear light/dark, and tinted light/dark icon previews rendered by Apple's Icon Composer.
 
 ## Xcode
 
