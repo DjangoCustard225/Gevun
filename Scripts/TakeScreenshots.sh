@@ -24,16 +24,19 @@ import json, sys
 runtimes = [r for r in json.load(sys.stdin)["runtimes"] if r["isAvailable"] and r["platform"] == "iOS"]
 print(max(runtimes, key=lambda r: [int(p) for p in r["version"].split(".")])["identifier"])')"
 device_type() {
+    # Only simulators made for the chosen runtime, since a device type can be too old or too new
+    # for it.
     xcrun simctl list devices available --json | python3 -c '
 import json, sys
-devices = [d for group in json.load(sys.stdin)["devices"].values() for d in group]
-for preference in sys.argv[1:]:
+runtime, preferences = sys.argv[1], sys.argv[2:]
+devices = json.load(sys.stdin)["devices"].get(runtime, [])
+for preference in preferences:
     matches = [d["deviceTypeIdentifier"] for d in devices if preference in d["name"]]
     if matches:
         print(sorted(matches)[-1])
         break
 else:
-    sys.exit("No simulator matches " + ", ".join(sys.argv[1:]))' "$@"
+    sys.exit("No " + runtime + " simulator matches " + ", ".join(preferences))' "$runtime" "$@"
 }
 
 created=()
