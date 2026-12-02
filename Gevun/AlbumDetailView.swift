@@ -12,6 +12,9 @@ struct AlbumDetailView: View {
     @State private var loading = true
     @State private var message: String?
     @State private var revision = UUID()
+    /// The last load that finished, so returning from a page pushed on top doesn't load again.
+    @State private var loadedKey: String?
+    private var loadKey: String { "\(store.sessionID):\(album.id)" }
     /// True while the page shows only this device's songs because the server couldn't be reached.
     @State private var showingSaved = false
 
@@ -77,7 +80,7 @@ struct AlbumDetailView: View {
                 .disabled(songs.isEmpty).accessibilityLabel("Album actions")
             }
         }
-        .task(id: "\(store.sessionID):\(album.id)") { await load() }
+        .task(id: loadKey) { if loadedKey != loadKey { await load() } }
         .onChange(of: store.downloads.connected) { _, connected in
             if connected && showingSaved && !downloadedOnly { Task { await load() } }
         }
@@ -139,7 +142,14 @@ struct AlbumDetailView: View {
         revision = token
         loading = true
         message = nil
-        defer { if revision == token { loading = false } }
+        let key = loadKey
+        defer {
+            if revision == token {
+                loading = false
+                // Coming back to the page doesn't load it again, unless this load failed or was interrupted.
+                if !Task.isCancelled, message == nil { loadedKey = key }
+            }
+        }
         let namespace = DownloadKey.namespace(for: api.instance)
         let saved = store.downloads.savedSongs(albumID: album.id, namespace: namespace)
         if downloadedOnly || !store.downloads.connected {

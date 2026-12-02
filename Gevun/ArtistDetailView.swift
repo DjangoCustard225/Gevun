@@ -14,6 +14,9 @@ struct ArtistDetailView: View {
     @State private var message: String?
     @State private var infoFailed = false
     @State private var revision = UUID()
+    /// The last load that finished, so returning from a page pushed on top doesn't load again.
+    @State private var loadedKey: String?
+    private var loadKey: String { "\(store.sessionID):\(artist.id)" }
     @State private var topSongs: [Song] = []
     @State private var topSongsLoading = true
     /// True while the page shows only downloaded albums because the server couldn't be reached.
@@ -54,7 +57,7 @@ struct ArtistDetailView: View {
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
-        .task(id: "\(store.sessionID):\(artist.id)") { await load() }
+        .task(id: loadKey) { if loadedKey != loadKey { await load() } }
         .onChange(of: store.downloads.connected) { _, connected in
             if connected && showingSaved { Task { await load() } }
         }
@@ -220,6 +223,11 @@ struct ArtistDetailView: View {
         guard let api = store.api else { return }
         let token = UUID()
         revision = token
+        let key = loadKey
+        defer {
+            // Coming back to the page doesn't load it again, unless this load failed or was interrupted.
+            if revision == token, !Task.isCancelled, message == nil, !infoFailed { loadedKey = key }
+        }
         detail = nil
         info = nil
         biography = nil

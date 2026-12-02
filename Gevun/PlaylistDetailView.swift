@@ -13,6 +13,11 @@ struct PlaylistDetailView: View {
     @State private var loading = true
     @State private var message: String?
     @State private var revision = UUID()
+    /// The last load that finished, so returning from a page pushed on top doesn't load again.
+    @State private var loadedKey: String?
+    private var loadKey: String {
+        "\(store.sessionID):\(playlist.id):\(store.playlistRevision):\(store.downloads.connected)"
+    }
     @State private var renaming: Playlist?
     @State private var deleting: Playlist?
     @State private var addingSongs = false
@@ -55,9 +60,7 @@ struct PlaylistDetailView: View {
             ToolbarItem(placement: .topBarTrailing) { actions }
         }
         // Reloads after edits, and once the network comes back.
-        .task(id: "\(store.sessionID):\(playlist.id):\(store.playlistRevision):\(store.downloads.connected)") {
-            await load()
-        }
+        .task(id: loadKey) { if loadedKey != loadKey { await load() } }
         .sheet(isPresented: $addingSongs) { PlaylistSongPicker(playlist: shown) }
         .sheet(isPresented: $editing) { PlaylistEditor(playlist: shown, songs: songs) }
         .playlistNameAlert(
@@ -172,7 +175,14 @@ struct PlaylistDetailView: View {
         revision = token
         loading = true
         message = nil
-        defer { if revision == token { loading = false } }
+        let key = loadKey
+        defer {
+            if revision == token {
+                loading = false
+                // Coming back to the page doesn't load it again, unless this load failed or was interrupted.
+                if !Task.isCancelled, message == nil { loadedKey = key }
+            }
+        }
         // Kept playlists open from their saved copy, so they work offline and show at once.
         if detail == nil, let saved = await store.savedPlaylistSongs(playlist.id) {
             guard revision == token else { return }
