@@ -6,6 +6,7 @@ struct PlaylistDetailView: View {
     @Environment(\.appTheme) private var theme
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.artworkPageSplit) private var split
     private var player: PlayerStore { store.player }
     let playlist: Playlist
     @State private var detail: Playlist?
@@ -70,13 +71,15 @@ struct PlaylistDetailView: View {
     }
 
     private var heading: some View {
-        VStack(spacing: 8) {
+        VStack(alignment: split ? .leading : .center, spacing: split ? 4 : 8) {
             Text(shown.name).font(.title2.weight(.bold)).foregroundStyle(.white)
+                .lineLimit(split ? 2 : nil)
                 .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
             if !caption.isEmpty {
                 Text(caption).font(.subheadline.weight(.medium)).foregroundStyle(theme.secondary)
             }
-        }.multilineTextAlignment(.center).frame(maxWidth: .infinity)
+        }.multilineTextAlignment(split ? .leading : .center)
+            .frame(maxWidth: .infinity, alignment: split ? .leading : .center)
     }
 
     private var trackList: some View {

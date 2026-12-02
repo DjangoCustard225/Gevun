@@ -4,6 +4,7 @@ import GevunCore
 struct AlbumDetailView: View {
     @Environment(\.appTheme) private var theme
     @Environment(AppStore.self) private var store
+    @Environment(\.artworkPageSplit) private var split
     private var player: PlayerStore { store.player }
     let album: Album
     var downloadedOnly = false
@@ -89,23 +90,27 @@ struct AlbumDetailView: View {
     }
 
     private var albumHeading: some View {
-        VStack(spacing: 8) {
+        VStack(alignment: split ? .leading : .center, spacing: split ? 2 : 8) {
             Text(displayedAlbum.name).font(.title2.weight(.bold)).foregroundStyle(.white)
+                .lineLimit(split ? 2 : nil)
                 .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
             if let artist {
                 NavigationLink {
                     ArtistDetailView(artist: artist)
                 } label: {
-                    Text(displayedAlbum.artistName).font(.title3).foregroundStyle(.white.opacity(0.9))
-                        .frame(minHeight: 44)
+                    Text(displayedAlbum.artistName).font(split ? .body : .title3)
+                        .foregroundStyle(.white.opacity(0.9)).lineLimit(1)
+                        .frame(minHeight: split ? 32 : 44)
                 }.buttonStyle(.plain).accessibilityHint("Open artist page")
             } else {
-                Text(displayedAlbum.artistName).font(.title3).foregroundStyle(.white.opacity(0.9))
+                Text(displayedAlbum.artistName).font(split ? .body : .title3)
+                    .foregroundStyle(.white.opacity(0.9)).lineLimit(1)
             }
             if !metadata.isEmpty {
                 Text(metadata).font(.subheadline.weight(.medium)).foregroundStyle(theme.secondary)
             }
-        }.multilineTextAlignment(.center).frame(maxWidth: .infinity)
+        }.multilineTextAlignment(split ? .leading : .center)
+            .frame(maxWidth: .infinity, alignment: split ? .leading : .center)
     }
 
     private var trackList: some View {

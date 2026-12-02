@@ -79,28 +79,26 @@ struct ArtworkScrollEdges: ViewModifier {
     }
 }
 
-/// The scaffold shared by album, artist and playlist pages. Upright, a full-bleed cover stretches on
-/// pull above the heading and content. On a phone held sideways there's little height, so the page
-/// either puts the cover beside a scrolling column (`split`, for albums and playlists) or shortens it
-/// to a banner (`banner`, for artist photos).
-struct ArtworkPage<Header: View, Content: View>: View {
-    enum LandscapeLayout { case split, banner }
+extension EnvironmentValues {
+    /// True when an `ArtworkPage` shows its cover beside the content, so headings align to the
+    /// leading edge and sit in one row with their buttons.
+    @Entry var artworkPageSplit = false
+}
 
+/// The scaffold shared by album, artist and playlist pages. Upright, a full-bleed cover stretches on
+/// pull above the heading and content. On a phone held sideways there's little height, so the cover
+/// sits on the left and the heading, buttons and content scroll beside it.
+struct ArtworkPage<Header: View, Content: View>: View {
     let coverArt: String?
-    var landscapeLayout = LandscapeLayout.split
+    /// Artist pictures are round, like everywhere else artists appear.
+    var round = false
     @ViewBuilder var header: Header
     @ViewBuilder var content: Content
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     var body: some View {
         Group {
-            if verticalSizeClass != .compact {
-                upright
-            } else if landscapeLayout == .split {
-                split
-            } else {
-                banner
-            }
+            if verticalSizeClass == .compact { split } else { upright }
         }
         .navigationTitle("").navigationBarTitleDisplayMode(.inline)
         .pageBackground()
@@ -108,18 +106,15 @@ struct ArtworkPage<Header: View, Content: View>: View {
         .toolbarBackground(.hidden, for: .navigationBar)
     }
 
-    private var sections: some View {
-        VStack(spacing: 24) {
-            header
-            content
-        }
-    }
-
     private var upright: some View {
         ScrollView {
             VStack(spacing: 0) {
                 ArtworkHeaderView(id: coverArt)
-                sections.padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 28)
+                VStack(spacing: 24) {
+                    header
+                    content
+                }
+                .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 28)
             }.frame(maxWidth: 640).frame(maxWidth: .infinity)
                 .background { NativeScrollToTop().frame(width: 0, height: 0) }
         }
@@ -127,66 +122,56 @@ struct ArtworkPage<Header: View, Content: View>: View {
         .modifier(ArtworkScrollEdges())
     }
 
-    /// The cover as tall as the screen allows on the left; heading, buttons and songs scroll on the right.
+    /// The cover as tall as the space allows, level with the heading. The heading and its buttons
+    /// share one row, so songs show without scrolling even under the tab bar and mini player.
     private var split: some View {
         GeometryReader { proxy in
-            let side = max(0, min(proxy.size.height - 24, proxy.size.width * 0.42))
-            HStack(spacing: 0) {
-                ArtworkView(id: coverArt, size: 1200, cornerRadius: Theme.playerArtworkCornerRadius)
-                    .frame(width: side, height: side)
-                    .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
-                    .padding(.horizontal, 20)
-                    .frame(maxHeight: .infinity)
+            let side = max(0, min(proxy.size.height - 16, proxy.size.width * 0.4))
+            HStack(alignment: .top, spacing: 28) {
+                ArtworkView(
+                    id: coverArt, size: 1200, cornerRadius: round ? 1000 : Theme.playerArtworkCornerRadius
+                )
+                .frame(width: side, height: side)
+                .shadow(color: .black.opacity(0.4), radius: 18, y: 8)
+                .padding(.top, 8)
                 ScrollView {
-                    sections.padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 28)
-                        .background { NativeScrollToTop().frame(width: 0, height: 0) }
+                    VStack(alignment: .leading, spacing: 20) {
+                        HStack(alignment: .center, spacing: 16) { header }
+                        content
+                    }
+                    .padding(.top, 8).padding(.bottom, 28).padding(.trailing, 4)
+                    .background { NativeScrollToTop().frame(width: 0, height: 0) }
                 }
                 .scrollEdgeEffectStyle(.soft, for: .top)
             }
+            .padding(.leading, 8)
         }
-    }
-
-    /// The photo cut to a banner of about half the screen, with the page's content below it.
-    private var banner: some View {
-        GeometryReader { proxy in
-            ScrollView {
-                VStack(spacing: 0) {
-                    ArtworkBanner(id: coverArt, width: proxy.size.width, height: proxy.size.height * 0.58)
-                    sections.padding(.horizontal, 20).padding(.top, 4).padding(.bottom, 28)
-                        .frame(maxWidth: 1000).frame(maxWidth: .infinity)
-                }
-                .background { NativeScrollToTop().frame(width: 0, height: 0) }
-            }
-        }
-        .ignoresSafeArea(.container, edges: .top)
-        .modifier(ArtworkScrollEdges())
+        .environment(\.artworkPageSplit, true)
+        .background { ArtworkGlow(id: coverArt) }
     }
 }
 
-/// A wide, short crop of square artwork that fades into the page. Faces usually sit in the upper
-/// half of an artist photo, so the crop keeps more of the top than the bottom.
-private struct ArtworkBanner: View {
-    @Environment(\.appTheme) private var theme
+/// The cover blurred into a soft wash of its colours behind a sideways page, darkening towards the
+/// songs so their text stays easy to read.
+private struct ArtworkGlow: View {
     let id: String?
-    let width: CGFloat
-    let height: CGFloat
 
     var body: some View {
-        ArtworkView(id: id, size: 1200, cornerRadius: 0)
-            .frame(width: width, height: width)
-            .offset(y: -max(0, width - height) * 0.3)
-            .frame(width: width, height: height, alignment: .top)
-            .clipped()
-            .overlay {
-                LinearGradient(
-                    stops: [
-                        .init(color: .black.opacity(0.3), location: 0),
-                        .init(color: .clear, location: 0.25),
-                        .init(color: .clear, location: 0.55),
-                        .init(color: theme.background, location: 1),
-                    ],
-                    startPoint: .top, endPoint: .bottom)
-            }
-            .accessibilityHidden(true)
+        GeometryReader { proxy in
+            let side = max(proxy.size.width, proxy.size.height)
+            ArtworkView(id: id, size: 1200, cornerRadius: 0)
+                .frame(width: side, height: side)
+                .position(x: proxy.size.width * 0.25, y: proxy.size.height / 2)
+                .blur(radius: 60)
+                .opacity(0.45)
+        }
+        .overlay {
+            LinearGradient(
+                colors: [.black.opacity(0.15), .black.opacity(0.8)], startPoint: .leading, endPoint: .trailing)
+        }
+        .clipped()
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }

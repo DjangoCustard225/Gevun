@@ -4,7 +4,7 @@ import GevunCore
 struct ArtistDetailView: View {
     @Environment(\.appTheme) private var theme
     @Environment(AppStore.self) private var store
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.artworkPageSplit) private var split
     let artist: Artist
     @State private var detail: Artist?
     @State private var info: ArtistInfo?
@@ -24,11 +24,13 @@ struct ArtistDetailView: View {
     private var related: [Artist] { info?.relatedArtists(excluding: artist.id) ?? [] }
 
     var body: some View {
-        ArtworkPage(coverArt: detail?.coverArt ?? artist.coverArt, landscapeLayout: .banner) {
-            VStack(spacing: 12) {
-                Text(detail?.name ?? artist.name).font(.title2.weight(.bold)).foregroundStyle(.white)
-                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity).accessibilityAddTraits(.isHeader)
+        ArtworkPage(coverArt: detail?.coverArt ?? artist.coverArt, round: true) {
+            VStack(alignment: .leading, spacing: split ? 8 : 12) {
+                Text(detail?.name ?? artist.name).font(split ? .largeTitle.weight(.bold) : .title2.weight(.bold))
+                    .foregroundStyle(.white).lineLimit(split ? 2 : nil)
+                    .multilineTextAlignment(split ? .leading : .center).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: split ? .leading : .center)
+                    .accessibilityAddTraits(.isHeader)
                 about
             }
         } content: {
@@ -94,7 +96,7 @@ struct ArtistDetailView: View {
         VStack(alignment: .leading, spacing: 10) {
             if let biography {
                 Text(verbatim: biography).font(.callout).foregroundStyle(theme.secondary)
-                    .lineSpacing(3).lineLimit(4).multilineTextAlignment(.leading)
+                    .lineSpacing(3).lineLimit(split ? 3 : 4).multilineTextAlignment(.leading)
             } else if infoLoading {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
@@ -142,20 +144,13 @@ struct ArtistDetailView: View {
 
     /// The server's most played songs for this artist, five to a page, swiping sideways for the next five.
     /// Hidden when the server can't rank them.
-    /// Sideways on a phone, each page shows two columns of five songs side by side.
-    private var topSongColumns: Int { verticalSizeClass == .compact ? 2 : 1 }
-
     private var topSongsSection: some View {
         VStack(alignment: .leading, spacing: 4) {
             SectionTitle(title: "Top Songs")
             if topSongsLoading {
                 // Hold the section's space while the server ranks songs, so the albums below don't jump.
-                HStack(alignment: .top, spacing: 24) {
-                    ForEach(0..<topSongColumns, id: \.self) { _ in
-                        VStack(spacing: 0) { ForEach(0..<5, id: \.self) { _ in placeholderRow } }
-                    }
-                }
-                .accessibilityHidden(true)
+                ForEach(0..<5, id: \.self) { _ in placeholderRow }
+                    .accessibilityHidden(true)
             } else {
                 topSongPages
             }
@@ -163,20 +158,13 @@ struct ArtistDetailView: View {
     }
 
     private var topSongPages: some View {
-        let size = 5 * topSongColumns
-        let pages = stride(from: 0, to: topSongs.count, by: size).map { $0..<min($0 + size, topSongs.count) }
+        let pages = stride(from: 0, to: topSongs.count, by: 5).map { $0..<min($0 + 5, topSongs.count) }
         return ScrollView(.horizontal) {
             LazyHStack(alignment: .top, spacing: 40) {
                 ForEach(pages, id: \.self) { page in
-                    HStack(alignment: .top, spacing: 24) {
-                        ForEach(0..<topSongColumns, id: \.self) { column in
-                            let start = page.lowerBound + column * 5
-                            VStack(spacing: 0) {
-                                ForEach(start..<max(start, min(start + 5, page.upperBound)), id: \.self) { index in
-                                    SongRow(song: topSongs[index]) { store.player.play(topSongs, at: index) }
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .top)
+                    VStack(spacing: 0) {
+                        ForEach(page, id: \.self) { index in
+                            SongRow(song: topSongs[index]) { store.player.play(topSongs, at: index) }
                         }
                     }
                     // The container width already excludes the 20-point margins, so each page fills the
