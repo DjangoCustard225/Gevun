@@ -78,7 +78,7 @@ run_tour iPhone "$(device_type 'Pro Max' 'iPhone')" -only-testing:GevunUITests/S
 # Attachments are exported under generated names; the manifest maps them back to the names the
 # tour gave them, such as iPad-landscape-03-album.
 python3 - "$work_directory" "$output_directory" <<'PYTHON'
-import json, pathlib, re, shutil, sys
+import json, pathlib, re, shutil, subprocess, sys
 work, output = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
 count = 0
 for manifest in work.glob("*-attachments/manifest.json"):
@@ -92,6 +92,10 @@ for manifest in work.glob("*-attachments/manifest.json"):
             if attachment.get("isAssociatedWithFailure") or name.startswith("timed-out"):
                 name = test.get("testIdentifier", "test").replace("/", "-") + "-" + name
             shutil.copy(manifest.parent / attachment["exportedFileName"], output / name)
+            # Screenshots are saved in the device's upright shape, so sideways ones are turned the
+            # right way up (the tour holds the device with its home edge on the right).
+            if "-landscape-" in name:
+                subprocess.run(["sips", "--rotate", "270", str(output / name)], check=True, capture_output=True)
             count += 1
 print(f"Saved {count} screenshots to {output}")
 if count == 0:
