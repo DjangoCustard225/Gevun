@@ -372,13 +372,6 @@ final class PlayerStore: ObservableObject {
         clearPreload()
     }
 
-    /// Shuffles what's left of the queue, or puts it back in its original order.
-    func toggleShuffle() {
-        interacted()
-        queue.toggleShuffle()
-        clearPreload()
-    }
-
     func cycleRepeat() {
         interacted()
         switch queue.repeatMode {

@@ -21,9 +21,6 @@ struct GevunApp: App {
 
 private enum AppTab: Hashable {
     case library, settings, search
-    /// A Library section or playlist listed in the iPad sidebar.
-    case section(LibrarySection)
-    case playlist(String)
 }
 
 struct RootView: View {
@@ -32,15 +29,7 @@ struct RootView: View {
     @Environment(PlaybackInterfaceState.self) private var interface
     @Environment(ArtworkAppearance.self) private var appearance
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @AppStorage(PreferenceKey.hiddenLibrarySections) private var hiddenSections = ""
-    @AppStorage(PreferenceKey.librarySectionOrder) private var sectionOrder = ""
     @State private var selection = AppTab.library
-    /// iPad lists the Library sections and playlists in a sidebar, like Apple Music; iPhone keeps the
-    /// Library page with its links.
-    private let usesSidebar = UIDevice.current.userInterfaceIdiom == .pad
-    private var sidebarSections: [LibrarySection] {
-        LibrarySection.sidebar(hidden: hiddenSections, order: sectionOrder)
-    }
     @State private var searchQuery = ""
     @State private var searchPresented = false
 
@@ -95,32 +84,6 @@ struct RootView: View {
                     Tab("Library", systemImage: "music.note.square.stack", value: AppTab.library) {
                         AlbumNavigationStack { LibraryHomeView() }.id(store.sessionID)
                     }
-                    // The sidebar lists the Library's sections itself.
-                    .defaultVisibility(usesSidebar ? .hidden : .automatic, for: .sidebar)
-                    if usesSidebar {
-                        TabSection("Library") {
-                            ForEach(sidebarSections) { section in
-                                Tab(section.title, systemImage: section.symbol, value: AppTab.section(section)) {
-                                    AlbumNavigationStack { section.destination }.id(store.sessionID)
-                                }
-                                .defaultVisibility(.hidden, for: .tabBar)
-                            }
-                        }
-                        if !store.playlists.isEmpty {
-                            TabSection("Playlists") {
-                                ForEach(store.playlists) { playlist in
-                                    Tab(
-                                        playlist.name, systemImage: "music.note.list",
-                                        value: AppTab.playlist(playlist.id)
-                                    ) {
-                                        AlbumNavigationStack { PlaylistDetailView(playlist: playlist) }
-                                            .id(store.sessionID)
-                                    }
-                                    .defaultVisibility(.hidden, for: .tabBar)
-                                }
-                            }
-                        }
-                    }
                     Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {
                         NavigationStack { SettingsView() }
                     }
@@ -132,15 +95,7 @@ struct RootView: View {
                             .id(store.sessionID)
                     }
                 }
-                .tabViewStyle(.sidebarAdaptable)
                 .tabViewSearchActivation(.searchTabSelection)
-                // A section hidden in Settings, or a playlist deleted, while showing returns home.
-                .onChange(of: sidebarSections) { _, sections in
-                    if case .section(let section) = selection, !sections.contains(section) { selection = .library }
-                }
-                .onChange(of: store.playlists.map(\.id)) { _, ids in
-                    if case .playlist(let id) = selection, !ids.contains(id) { selection = .library }
-                }
                 .onChange(of: selection) { _, tab in
                     if tab != .search { searchPresented = false }
                 }

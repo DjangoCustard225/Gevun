@@ -13,8 +13,10 @@ mkdir -p "$build_directory" "$(dirname "$ipa_path")"
 build_directory="$(cd "$build_directory" && pwd)"
 
 swift Scripts/GenerateXcodeProject.swift
-xcodebuild -project Gevun.xcodeproj -scheme Gevun -configuration Release \
+# Quiet output and no plug-in or macro validation prompts keep the build to compiling and linking.
+xcodebuild -quiet -project Gevun.xcodeproj -scheme Gevun -configuration Release \
     -destination 'generic/platform=iOS' -derivedDataPath "$build_directory/DerivedData" \
+    -skipPackagePluginValidation -skipMacroValidation \
     CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY='' build
 
 package_directory="$(mktemp -d "$build_directory/package.XXXXXX")"

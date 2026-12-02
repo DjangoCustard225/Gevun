@@ -37,7 +37,7 @@ struct AlbumDetailView: View {
 
     var body: some View {
         ArtworkPage(coverArt: displayedAlbum.coverArt ?? album.coverArt) {
-            ArtworkPageReader { split in albumHeading(split: split) }
+            albumHeading
             PlayButton(kind: "album", songs: songs)
         } content: {
             if let message { ErrorState(message: message) { Task { await load() } } }
@@ -88,28 +88,24 @@ struct AlbumDetailView: View {
         .sharePresentation()
     }
 
-    private func albumHeading(split: Bool) -> some View {
-        VStack(alignment: split ? .leading : .center, spacing: split ? 2 : 8) {
-            Text(displayedAlbum.name).font(split ? .title.weight(.bold) : .title2.weight(.bold)).foregroundStyle(.white)
-                .lineLimit(split ? 2 : nil)
+    private var albumHeading: some View {
+        VStack(spacing: 8) {
+            Text(displayedAlbum.name).font(.title2.weight(.bold)).foregroundStyle(.white)
                 .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
             if let artist {
                 NavigationLink {
                     ArtistDetailView(artist: artist)
                 } label: {
-                    Text(displayedAlbum.artistName).font(split ? .body : .title3)
-                        .foregroundStyle(.white.opacity(0.9)).lineLimit(1)
-                        .frame(minHeight: split ? 32 : 44)
+                    Text(displayedAlbum.artistName).font(.title3).foregroundStyle(.white.opacity(0.9))
+                        .frame(minHeight: 44)
                 }.buttonStyle(.plain).accessibilityHint("Open artist page")
             } else {
-                Text(displayedAlbum.artistName).font(split ? .body : .title3)
-                    .foregroundStyle(.white.opacity(0.9)).lineLimit(1)
+                Text(displayedAlbum.artistName).font(.title3).foregroundStyle(.white.opacity(0.9))
             }
             if !metadata.isEmpty {
                 Text(metadata).font(.subheadline.weight(.medium)).foregroundStyle(theme.secondary)
             }
-        }.multilineTextAlignment(split ? .leading : .center)
-            .frame(maxWidth: .infinity, alignment: split ? .leading : .center)
+        }.multilineTextAlignment(.center).frame(maxWidth: .infinity)
     }
 
     private var trackList: some View {

@@ -23,8 +23,8 @@ struct ArtistDetailView: View {
     private var related: [Artist] { info?.relatedArtists(excluding: artist.id) ?? [] }
 
     var body: some View {
-        ArtworkPage(coverArt: detail?.coverArt ?? artist.coverArt, round: true) {
-            ArtworkPageReader { split in header(split: split) }
+        ArtworkPage(coverArt: detail?.coverArt ?? artist.coverArt) {
+            header
         } content: {
             VStack(alignment: .leading, spacing: 24) {
                 if topSongsLoading || !topSongs.isEmpty { topSongsSection }
@@ -61,30 +61,28 @@ struct ArtistDetailView: View {
         .sharePresentation()
     }
 
-    private func header(split: Bool) -> some View {
-        VStack(alignment: .leading, spacing: split ? 8 : 12) {
-            Text(detail?.name ?? artist.name).font(split ? .largeTitle.weight(.bold) : .title2.weight(.bold))
-                .foregroundStyle(.white).lineLimit(split ? 2 : nil)
-                .multilineTextAlignment(split ? .leading : .center).fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: split ? .leading : .center)
-                .accessibilityAddTraits(.isHeader)
-            about(split: split)
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(detail?.name ?? artist.name).font(.title2.weight(.bold)).foregroundStyle(.white)
+                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity).accessibilityAddTraits(.isHeader)
+            about
         }
     }
 
-    private func about(split: Bool) -> some View {
+    private var about: some View {
         VStack(alignment: .leading, spacing: 8) {
             if biography != nil {
                 Button {
                     showsAbout = true
                 } label: {
-                    aboutPreview(split: split)
+                    aboutPreview
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("About \(detail?.name ?? artist.name)")
                 .accessibilityHint("Open the full artist description")
             } else {
-                aboutPreview(split: split)
+                aboutPreview
             }
             if info?.lastFMURL != nil || info?.musicBrainzURL != nil {
                 ViewThatFits(in: .horizontal) {
@@ -95,11 +93,11 @@ struct ArtistDetailView: View {
         }
     }
 
-    private func aboutPreview(split: Bool) -> some View {
+    private var aboutPreview: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let biography {
                 Text(verbatim: biography).font(.callout).foregroundStyle(theme.secondary)
-                    .lineSpacing(3).lineLimit(split ? 3 : 4).multilineTextAlignment(.leading)
+                    .lineSpacing(3).lineLimit(4).multilineTextAlignment(.leading)
             } else if infoLoading {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)

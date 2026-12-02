@@ -33,8 +33,6 @@ final class AppStore {
     var albumOrder: AlbumOrder = .alphabeticalByName
     var notice: String?
     var showConnection = false
-    /// Lyrics or the queue to show once the full-screen player opens, such as from the mini player.
-    var playerPanelRequest: PlayerPanel?
     var serverVersion = ""
     var downloadSelection: DownloadSelection?
     let player: PlayerStore

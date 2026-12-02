@@ -91,7 +91,6 @@ struct SettingsView: View {
             }.listRowBackground(theme.surface)
         }
         .listSectionSpacing(.compact)
-        .readableContentMargins()
         .navigationTitle("Settings").pageBackground()
         .sheet(item: $editing) { instance in ConnectionView(editing: instance).environment(store) }
         .confirmationDialog(
@@ -163,8 +162,7 @@ private struct AboutGevunView: View {
                     "Credentials are saved in Keychain. Music streams directly from your server. Gevun has no analytics or advertising."
                 )
             }.listRowBackground(theme.surface)
-        }.listSectionSpacing(.compact).readableContentMargins()
-            .navigationTitle("About Gevun").navigationBarTitleDisplayMode(.inline)
+        }.listSectionSpacing(.compact).navigationTitle("About Gevun").navigationBarTitleDisplayMode(.inline)
             .pageBackground()
     }
 }

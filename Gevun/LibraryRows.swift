@@ -88,17 +88,13 @@ struct ArtistRow: View {
     }
 }
 
-/// Columns of song rows: one on a phone held upright, two wherever there's room, so rows never
-/// stretch across a wide screen.
-private let songColumns = [GridItem(.adaptive(minimum: 320), spacing: 24, alignment: .top)]
-
 /// Songs in a list; tapping one plays the whole list from there.
 struct SongList: View {
     @Environment(AppStore.self) private var store
     let songs: [Song]
     var dividerInset = SongRow.dividerInset
     var body: some View {
-        LazyVGrid(columns: songColumns, spacing: 0) {
+        LazyVStack(spacing: 0) {
             ForEach(Array(songs.enumerated()), id: \.element.id) { index, song in
                 VStack(spacing: 0) {
                     SongRow(song: song) { store.player.play(songs, at: index) }
@@ -114,7 +110,7 @@ struct DownloadedSongList: View {
     @Environment(AppStore.self) private var store
     let copies: [OfflineSong]
     var body: some View {
-        LazyVGrid(columns: songColumns, spacing: 0) {
+        LazyVStack(spacing: 0) {
             ForEach(Array(copies.enumerated()), id: \.element.key) { index, copy in
                 VStack(spacing: 0) {
                     DownloadedSongRow(copy: copy) { store.player.play(copies.map(\.song), at: index) }
@@ -125,62 +121,22 @@ struct DownloadedSongList: View {
     }
 }
 
-/// Artists, each opening its page: rows on a narrow screen, a grid of round pictures on a wide one.
+/// Artists in a column, each opening its page.
 struct ArtistList: View {
     let artists: [Artist]
     var divided = true
-    @State private var width: CGFloat = 0
-
     var body: some View {
-        Group {
-            if width >= 600 {
-                LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: 110, maximum: 160), spacing: 16, alignment: .top)],
-                    spacing: 20
-                ) {
-                    ForEach(artists) { artist in
-                        NavigationLink {
-                            ArtistDetailView(artist: artist)
-                        } label: {
-                            ArtistTile(artist: artist)
-                        }.buttonStyle(.plain).accessibilityIdentifier("artist-item")
-                    }
-                }
-            } else {
-                LazyVStack(spacing: 0) {
-                    ForEach(artists) { artist in
-                        VStack(spacing: 0) {
-                            NavigationLink {
-                                ArtistDetailView(artist: artist)
-                            } label: {
-                                ArtistRow(artist: artist)
-                            }.buttonStyle(.plain).accessibilityIdentifier("artist-item")
-                            if divided { RowDivider(inset: ArtistRow.dividerInset) }
-                        }
-                    }
+        LazyVStack(spacing: 0) {
+            ForEach(artists) { artist in
+                VStack(spacing: 0) {
+                    NavigationLink {
+                        ArtistDetailView(artist: artist)
+                    } label: {
+                        ArtistRow(artist: artist)
+                    }.buttonStyle(.plain).accessibilityIdentifier("artist-item")
+                    if divided { RowDivider(inset: ArtistRow.dividerInset) }
                 }
             }
         }
-        .frame(maxWidth: .infinity)
-        .onGeometryChange(for: CGFloat.self) {
-            $0.size.width
-        } action: {
-            width = $0
-        }
-    }
-}
-
-private struct ArtistTile: View {
-    let artist: Artist
-    var body: some View {
-        VStack(spacing: 8) {
-            // A corner radius past half the side draws a circle, border included.
-            ArtworkView(id: artist.coverArt, size: 300, cornerRadius: 1000)
-            Text(artist.name).font(.subheadline.weight(.medium)).foregroundStyle(.white)
-                .multilineTextAlignment(.center).lineLimit(2)
-        }
-        .frame(maxWidth: .infinity)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
     }
 }

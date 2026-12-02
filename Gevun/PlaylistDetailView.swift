@@ -39,7 +39,7 @@ struct PlaylistDetailView: View {
 
     var body: some View {
         ArtworkPage(coverArt: shown.coverArt) {
-            ArtworkPageReader { split in heading(split: split) }
+            heading
             PlayButton(kind: "playlist", songs: songs)
         } content: {
             if let message { ErrorState(message: message) { Task { await load() } } }
@@ -69,16 +69,14 @@ struct PlaylistDetailView: View {
         .sharePresentation()
     }
 
-    private func heading(split: Bool) -> some View {
-        VStack(alignment: split ? .leading : .center, spacing: split ? 4 : 8) {
-            Text(shown.name).font(split ? .title.weight(.bold) : .title2.weight(.bold)).foregroundStyle(.white)
-                .lineLimit(split ? 2 : nil)
+    private var heading: some View {
+        VStack(spacing: 8) {
+            Text(shown.name).font(.title2.weight(.bold)).foregroundStyle(.white)
                 .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
             if !caption.isEmpty {
                 Text(caption).font(.subheadline.weight(.medium)).foregroundStyle(theme.secondary)
             }
-        }.multilineTextAlignment(split ? .leading : .center)
-            .frame(maxWidth: .infinity, alignment: split ? .leading : .center)
+        }.multilineTextAlignment(.center).frame(maxWidth: .infinity)
     }
 
     private var trackList: some View {

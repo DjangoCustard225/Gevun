@@ -79,51 +79,14 @@ struct ArtworkScrollEdges: ViewModifier {
     }
 }
 
-extension EnvironmentValues {
-    /// True when an `ArtworkPage` shows its cover beside the content, so headings align to the
-    /// leading edge and sit in one row with their buttons.
-    @Entry var artworkPageSplit = false
-}
-
-/// Hands its content whether the `ArtworkPage` around it shows the cover beside the content. Pages
-/// build their heading outside the page, where the page's environment can't reach, so the heading
-/// reads it through this instead.
-struct ArtworkPageReader<Content: View>: View {
-    @Environment(\.artworkPageSplit) private var split
-    @ViewBuilder var content: (Bool) -> Content
-    var body: some View { content(split) }
-}
-
-/// The scaffold shared by album, artist and playlist pages, in three shapes:
-/// - Phone-width: a full-bleed cover that stretches on pull, with the heading and content below.
-/// - Wide and upright, such as an iPad held upright: the cover with the heading beside it, then
-///   the content across the full width, like Apple Music on iPad.
-/// - Wider than tall, such as an iPad held sideways: the cover on the left and the heading,
-///   buttons and content scrolling beside it.
+/// The scaffold shared by album, artist and playlist pages: a full-bleed cover that stretches on
+/// pull, with the page's heading and content below it and a transparent navigation bar above.
 struct ArtworkPage<Header: View, Content: View>: View {
     let coverArt: String?
-    /// Artist pictures are round, like everywhere else artists appear.
-    var round = false
     @ViewBuilder var header: Header
     @ViewBuilder var content: Content
 
     var body: some View {
-        GeometryReader { proxy in
-            if proxy.size.width > proxy.size.height {
-                split
-            } else if proxy.size.width >= 700 {
-                headerRow
-            } else {
-                upright
-            }
-        }
-        .navigationTitle("").navigationBarTitleDisplayMode(.inline)
-        .pageBackground()
-        .tint(.white)
-        .toolbarBackground(.hidden, for: .navigationBar)
-    }
-
-    private var upright: some View {
         ScrollView {
             VStack(spacing: 0) {
                 ArtworkHeaderView(id: coverArt)
@@ -136,95 +99,10 @@ struct ArtworkPage<Header: View, Content: View>: View {
                 .background { NativeScrollToTop().frame(width: 0, height: 0) }
         }
         .ignoresSafeArea(.container, edges: .top)
+        .navigationTitle("").navigationBarTitleDisplayMode(.inline)
+        .pageBackground()
         .modifier(ArtworkScrollEdges())
-    }
-
-    /// The cover as tall as the space allows, level with the heading. The heading and its buttons
-    /// share one row, so songs show without scrolling.
-    private var split: some View {
-        GeometryReader { proxy in
-            let side = max(0, min(proxy.size.height - 16, proxy.size.width * 0.4, 640))
-            HStack(alignment: .top, spacing: 28) {
-                cover(side: side).padding(.top, 12)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 20) {
-                        HStack(alignment: .center, spacing: 16) { header }
-                        content
-                    }
-                    .padding(.top, 12).padding(.bottom, 28).padding(.trailing, 20)
-                    .background { NativeScrollToTop().frame(width: 0, height: 0) }
-                }
-                .scrollEdgeEffectStyle(.soft, for: .top)
-            }
-            .padding(.leading, 20)
-        }
-        .environment(\.artworkPageSplit, true)
-        .background { ArtworkGlow(id: coverArt) }
-    }
-
-    /// The cover with the heading and buttons beside it, then the songs or sections full width.
-    private var headerRow: some View {
-        GeometryReader { proxy in
-            let side = min(300, proxy.size.width * 0.32)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 28) {
-                    HStack(alignment: .bottom, spacing: 28) {
-                        cover(side: side)
-                        VStack(alignment: .leading, spacing: 16) { header }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    content
-                }
-                .padding(.horizontal, 32).padding(.top, 16).padding(.bottom, 28)
-                .frame(maxWidth: 1000).frame(maxWidth: .infinity)
-                .background { NativeScrollToTop().frame(width: 0, height: 0) }
-            }
-            .scrollEdgeEffectStyle(.soft, for: .top)
-        }
-        .environment(\.artworkPageSplit, true)
-        .background { ArtworkGlow(id: coverArt, fadesDown: true) }
-    }
-
-    private func cover(side: CGFloat) -> some View {
-        ArtworkView(id: coverArt, size: 1200, cornerRadius: round ? 1000 : Theme.playerArtworkCornerRadius)
-            .frame(width: side, height: side)
-            .shadow(color: .black.opacity(0.4), radius: 18, y: 8)
-    }
-}
-
-/// The cover blurred into a soft wash of its colours behind the page, darkening towards the songs
-/// (to the right, or downwards with `fadesDown`) so their text stays easy to read.
-private struct ArtworkGlow: View {
-    let id: String?
-    var fadesDown = false
-
-    var body: some View {
-        GeometryReader { proxy in
-            let side = max(proxy.size.width, proxy.size.height)
-            ArtworkView(id: id, size: 1200, cornerRadius: 0)
-                .frame(width: side, height: side)
-                .position(
-                    x: proxy.size.width * (fadesDown ? 0.3 : 0.25), y: proxy.size.height * (fadesDown ? 0.15 : 0.5)
-                )
-                .blur(radius: 60)
-                .opacity(0.45)
-        }
-        .overlay {
-            LinearGradient(
-                stops: fadesDown
-                    ? [
-                        .init(color: .black.opacity(0.1), location: 0),
-                        .init(color: .black.opacity(0.7), location: 0.4),
-                        .init(color: .black, location: 0.75),
-                    ]
-                    : [
-                        .init(color: .black.opacity(0.15), location: 0), .init(color: .black.opacity(0.8), location: 1),
-                    ],
-                startPoint: fadesDown ? .top : .leading, endPoint: fadesDown ? .bottom : .trailing)
-        }
-        .clipped()
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        .tint(.white)
+        .toolbarBackground(.hidden, for: .navigationBar)
     }
 }

@@ -1,19 +1,14 @@
 import SwiftUI
 import GevunCore
 
-/// The queue, as a sheet, or as a panel inside the iPad player (`embedded`), where the playing song
-/// is already shown beside it.
 struct PlayerQueueSheet: View {
-    var embedded = false
-    /// Closes the panel. Without it, the close button dismisses the sheet.
-    var onClose: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(AppStore.self) private var store
     @Environment(PlaybackInterfaceState.self) private var interface
     var body: some View {
         NavigationStack {
-            PlayerQueueView(embedded: embedded, onSelect: { if !embedded { dismiss() } })
-                .background { if !embedded { AppBackground() } }
+            PlayerQueueView(onSelect: { dismiss() })
+                .background(AppBackground())
                 .scrollContentBackground(.hidden)
                 .toolbarBackground(.hidden, for: .navigationBar)
                 .safeAreaBar(edge: .bottom, spacing: 0) {
@@ -29,9 +24,7 @@ struct PlayerQueueSheet: View {
                         }
                     }
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button(role: .close) {
-                            if let onClose { onClose() } else { dismiss() }
-                        }
+                        Button(role: .close) { dismiss() }
                     }
                 }
         }
@@ -46,29 +39,16 @@ private struct PlayerQueueView: View {
     @Environment(AppStore.self) private var store
     @Environment(PlaybackInterfaceState.self) private var interface
     private var player: PlayerStore { store.player }
-    let embedded: Bool
     let onSelect: () -> Void
     private var upNext: Int { max(0, interface.queue.songs.count - interface.queue.index - 1) }
     var body: some View {
-        // When the sheet is wider than tall, the playing song sits beside the list instead of at its
-        // top. In the player's panel the player already shows it.
-        GeometryReader { proxy in
-            let sideways = !embedded && proxy.size.width > proxy.size.height
-            HStack(spacing: 0) {
-                if sideways { NowPlayingSummary().frame(width: 260) }
-                list(sideways: sideways)
-            }
-        }
-    }
-
-    private func list(sideways: Bool) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if upNext > 0 {
                     Text("\(upNext.counted("track")) up next")
                         .font(.caption).foregroundStyle(theme.secondary).padding(.bottom, 4)
                 }
-                if !sideways, !embedded, let song = interface.current {
+                if let song = interface.current {
                     HStack(spacing: 10) {
                         ArtworkView(id: song.coverArt, size: 192).frame(width: 60, height: 60)
                         VStack(alignment: .leading, spacing: 3) {
@@ -104,7 +84,6 @@ private struct PlayerQueueView: View {
                     .frame(maxWidth: .infinity).padding(.vertical, 32).accessibilityElement(children: .combine)
                 }
             }.padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 12)
-                .frame(maxWidth: 720).frame(maxWidth: .infinity)
         }.scrollEdgeEffectStyle(.soft, for: .all)
     }
 }

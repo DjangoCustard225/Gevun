@@ -5,7 +5,6 @@ struct PlaylistsView: View {
     @Environment(AppStore.self) private var store
     @State private var renaming: Playlist?
     @State private var deleting: Playlist?
-    @State private var width: CGFloat = 0
 
     var body: some View {
         Group {
@@ -31,16 +30,9 @@ struct PlaylistsView: View {
                         }
                     }
                 }
-            } else if width >= 600 {
-                grid
             } else {
                 list
             }
-        }
-        .onGeometryChange(for: CGFloat.self) {
-            $0.size.width
-        } action: {
-            width = $0
         }
         .navigationTitle("Playlists")
         .toolbar {
@@ -84,32 +76,6 @@ struct PlaylistsView: View {
         .scrollContentBackground(.hidden)
     }
 
-    /// Covers in a grid, like albums, when the screen is wide enough that rows would stretch.
-    private var grid: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                if let message = store.playlistsError {
-                    ErrorState(message: message) { Task { await store.loadPlaylists() } }
-                }
-                LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: 160, maximum: 280), spacing: 12, alignment: .top)],
-                    alignment: .leading, spacing: 16
-                ) {
-                    ForEach(store.playlists) { playlist in
-                        NavigationLink {
-                            PlaylistDetailView(playlist: playlist)
-                        } label: {
-                            PlaylistCard(playlist: playlist)
-                        }
-                        .buttonStyle(.plain)
-                        .contextMenu { menu(for: playlist) }
-                    }
-                }
-            }
-            .scrollPageContent()
-        }
-    }
-
     @ViewBuilder private func menu(for playlist: Playlist) -> some View {
         Button("Play", systemImage: "play.fill") { Task { await store.playPlaylist(playlist) } }
         Button("Shuffle", systemImage: "shuffle") {
@@ -119,22 +85,6 @@ struct PlaylistsView: View {
             Button("Rename", systemImage: "pencil") { renaming = playlist }
             Button("Delete", systemImage: "trash", role: .destructive) { deleting = playlist }
         }
-    }
-}
-
-private struct PlaylistCard: View {
-    @Environment(\.appTheme) private var theme
-    @Environment(AppStore.self) private var store
-    let playlist: Playlist
-    var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            ArtworkView(id: playlist.coverArt)
-            Text(playlist.name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary).lineLimit(1)
-            Text(playlist.summary(mine: store.canEdit(playlist)))
-                .font(.caption).foregroundStyle(theme.secondary).lineLimit(1)
-        }
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .accessibilityElement(children: .combine)
     }
 }
 

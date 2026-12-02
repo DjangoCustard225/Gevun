@@ -36,9 +36,8 @@ struct PlayButton: View {
     let kind: String
     let songs: [Song]
     @Environment(AppStore.self) private var store
-    @Environment(\.artworkPageSplit) private var split
     var body: some View {
-        HStack(spacing: split ? 12 : 20) {
+        HStack(spacing: 20) {
             Button {
                 store.player.start(songs)
             } label: {
@@ -56,9 +55,7 @@ struct PlayButton: View {
         }
         .buttonStyle(.glass).controlSize(.large).buttonBorderShape(.circle)
         .foregroundStyle(.white).disabled(songs.isEmpty)
-        // Beside the cover, the buttons sit at the end of the heading's row.
-        .frame(maxWidth: split ? nil : .infinity)
-        .fixedSize(horizontal: split, vertical: false)
+        .frame(maxWidth: .infinity)
     }
 }
 

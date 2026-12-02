@@ -48,7 +48,7 @@ enum LibrarySection: String, CaseIterable, Identifiable {
 }
 
 extension LibrarySection {
-    /// The page each section opens, from the Library page or the iPad sidebar.
+    /// The page each section opens from the Library page.
     @MainActor @ViewBuilder var destination: some View {
         switch self {
         case .albums: LibraryView(category: .albums)
@@ -58,45 +58,10 @@ extension LibrarySection {
         case .playlists: PlaylistsView()
         case .favorites: FavoritesView()
         case .downloaded: DownloadedView()
-        case .recentlyAdded: RecentlyAddedView()
+        case .recentlyAdded: EmptyView()
         }
     }
 
-    /// The sections the iPad sidebar lists, in the user's order without the hidden ones.
-    static func sidebar(hidden stored: String, order: String) -> [Self] {
-        let hidden = hidden(in: stored)
-        return ([.recentlyAdded] + links(in: order)).filter { !hidden.contains($0) }
-    }
-}
-
-/// The newest albums as a full page, for the iPad sidebar.
-struct RecentlyAddedView: View {
-    @Environment(AppStore.self) private var store
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                if store.recentAlbums.isEmpty {
-                    if store.downloads.connected {
-                        ProgressView().accessibilityLabel("Loading recently added albums")
-                            .frame(maxWidth: .infinity).padding(.vertical, 40)
-                    } else {
-                        ContentUnavailableView(
-                            "Nothing to show offline", systemImage: "clock",
-                            description: Text("Connect to your server to see the newest albums."))
-                    }
-                } else {
-                    AlbumGrid(albums: store.recentAlbums)
-                }
-            }
-            .scrollPageContent()
-        }
-        .navigationTitle("Recently Added")
-        .pageBackground()
-        .task(id: "\(store.sessionID):\(store.downloads.connected)") { await store.loadRecentAlbums() }
-        .refreshable { await store.loadRecentAlbums(force: true) }
-        .sharePresentation()
-    }
 }
 
 /// The Library tab: links into the library, then the newest albums.
