@@ -17,26 +17,26 @@ output_directory="$(cd "$output_directory" && pwd)"
 
 swift Scripts/GenerateXcodeProject.swift
 
-# The newest installed iOS runtime, and the device type of an available simulator whose name
-# contains each preferred model, so this keeps working as Xcode's simulator line-up changes.
-runtime="$(xcrun simctl list runtimes --json | python3 -c '
-import json, sys
-runtimes = [r for r in json.load(sys.stdin)["runtimes"] if r["isAvailable"] and r["platform"] == "iOS"]
-print(max(runtimes, key=lambda r: [int(p) for p in r["version"].split(".")])["identifier"])')"
-device_type() {
-    # Only simulators made for the chosen runtime, since a device type can be too old or too new
-    # for it.
+# A simulator to create: the device type of an available simulator whose name contains the first
+# preferred model found, on the newest iOS runtime that has one. Some runtimes only support a single
+# new device, so the runtime is chosen together with the device. Prints "<device type> <runtime>".
+simulator() {
+    xcrun simctl list runtimes --json > "$work_directory/runtimes.json"
     xcrun simctl list devices available --json | python3 -c '
 import json, sys
-runtime, preferences = sys.argv[1], sys.argv[2:]
-devices = json.load(sys.stdin)["devices"].get(runtime, [])
-for preference in preferences:
-    matches = [d["deviceTypeIdentifier"] for d in devices if preference in d["name"]]
-    if matches:
-        print(sorted(matches)[-1])
-        break
-else:
-    sys.exit("No " + runtime + " simulator matches " + ", ".join(preferences))' "$runtime" "$@"
+runtimes = json.load(open(sys.argv[1]))["runtimes"]
+newest_first = sorted(
+    (r for r in runtimes if r["isAvailable"] and r["platform"] == "iOS"),
+    key=lambda r: [int(p) for p in r["version"].split(".")], reverse=True)
+devices = json.load(sys.stdin)["devices"]
+for preference in sys.argv[2:]:
+    for runtime in newest_first:
+        matches = [d["deviceTypeIdentifier"] for d in devices.get(runtime["identifier"], [])
+                   if preference in d["name"]]
+        if matches:
+            print(sorted(matches)[-1], runtime["identifier"])
+            sys.exit()
+sys.exit("No available simulator matches " + ", ".join(sys.argv[2:]))' "$work_directory/runtimes.json" "$@"
 }
 
 created=()
@@ -53,7 +53,8 @@ xcodebuild build-for-testing -project Gevun.xcodeproj -scheme Gevun -configurati
 
 status=0
 run_tour() {
-    local name="$1" type="$2"
+    local name="$1" type runtime
+    read -r type runtime <<< "$2"
     shift 2
     local udid
     udid="$(xcrun simctl create "Gevun $name" "$type" "$runtime")"
@@ -75,8 +76,10 @@ run_tour() {
     xcrun simctl shutdown "$udid" || true
 }
 
-run_tour iPad "$(device_type 'iPad Pro 13' 'iPad Pro' 'iPad Air' 'iPad')"
-run_tour iPhone "$(device_type 'Pro Max' 'iPhone')" -only-testing:GevunUITests/ScreenshotTour
+ipad="$(simulator 'iPad Pro 13' 'iPad Pro' 'iPad Air' 'iPad')"
+iphone="$(simulator 'Pro Max' 'iPhone')"
+run_tour iPad "$ipad"
+run_tour iPhone "$iphone" -only-testing:GevunUITests/ScreenshotTour
 
 # Attachments are exported under generated names; the manifest maps them back to the names the
 # tour gave them, such as iPad-landscape-03-album.
