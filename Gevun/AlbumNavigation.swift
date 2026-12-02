@@ -7,23 +7,51 @@ struct AlbumRoute: Hashable {
     let downloadedOnly: Bool
 }
 
+/// An artist page pushed onto a navigation stack by value, such as one opened from the player.
+struct ArtistRoute: Hashable {
+    let artist: Artist
+}
+
+/// An album or artist page to open in the tab on screen, asked for from outside its navigation
+/// stack, such as from the full-screen player.
+enum PageRequest: Equatable {
+    case album(Album)
+    case artist(Artist)
+}
+
 extension EnvironmentValues {
     /// Pushes an album onto the surrounding `AlbumNavigationStack`, for menu items such as "Go to Album".
     @Entry var openAlbum: ((AlbumRoute) -> Void)? = nil
 }
 
-/// A navigation stack with one stable route for opening albums from menus.
+/// A navigation stack with stable routes for opening albums from menus and pages asked for by the
+/// player. Only the stack in the tab on screen (`opensRequestedPages`) opens requested pages.
 struct AlbumNavigationStack<Root: View>: View {
+    @Environment(AppStore.self) private var store
     @State private var path = NavigationPath()
+    var opensRequestedPages = false
     @ViewBuilder var root: Root
 
     var body: some View {
         NavigationStack(path: $path) {
-            root.navigationDestination(for: AlbumRoute.self) { route in
-                AlbumDetailView(album: route.album, downloadedOnly: route.downloadedOnly)
-            }
+            root
+                .navigationDestination(for: AlbumRoute.self) { route in
+                    AlbumDetailView(album: route.album, downloadedOnly: route.downloadedOnly)
+                }
+                .navigationDestination(for: ArtistRoute.self) { route in
+                    ArtistDetailView(artist: route.artist)
+                }
         }
         .environment(\.openAlbum) { path.append($0) }
+        // Runs when a page is asked for, and when this tab comes on screen with one waiting.
+        .task(id: opensRequestedPages ? store.pageRequest : nil) {
+            guard opensRequestedPages, let request = store.pageRequest else { return }
+            store.pageRequest = nil
+            switch request {
+            case .album(let album): path.append(AlbumRoute(album: album, downloadedOnly: false))
+            case .artist(let artist): path.append(ArtistRoute(artist: artist))
+            }
+        }
     }
 }
 

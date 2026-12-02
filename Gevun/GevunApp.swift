@@ -82,22 +82,29 @@ struct RootView: View {
             } else {
                 TabView(selection: $selection) {
                     Tab("Library", systemImage: "music.note.square.stack", value: AppTab.library) {
-                        AlbumNavigationStack { LibraryHomeView() }.id(store.sessionID)
+                        AlbumNavigationStack(opensRequestedPages: selection == .library) { LibraryHomeView() }
+                            .id(store.sessionID)
                     }
                     Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {
                         NavigationStack { SettingsView() }
                     }
                     Tab("Search", systemImage: "magnifyingglass", value: .search, role: .search) {
-                        AlbumNavigationStack { MusicSearchView(query: $searchQuery) }
-                            .searchable(
-                                text: $searchQuery, isPresented: $searchPresented, prompt: "Albums, artists, tracks"
-                            )
-                            .id(store.sessionID)
+                        AlbumNavigationStack(opensRequestedPages: selection == .search) {
+                            MusicSearchView(query: $searchQuery)
+                        }
+                        .searchable(
+                            text: $searchQuery, isPresented: $searchPresented, prompt: "Albums, artists, tracks"
+                        )
+                        .id(store.sessionID)
                     }
                 }
                 .tabViewSearchActivation(.searchTabSelection)
                 .onChange(of: selection) { _, tab in
                     if tab != .search { searchPresented = false }
+                }
+                // Settings has no music pages, so pages chosen from there open in the library.
+                .onChange(of: store.pageRequest) { _, request in
+                    if request != nil && selection == .settings { selection = .library }
                 }
                 .tabBarMinimizeBehavior(.onScrollDown)
                 .tabViewBottomAccessory(isEnabled: interface.currentID != nil) {

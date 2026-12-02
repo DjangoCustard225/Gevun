@@ -1,18 +1,9 @@
 import SwiftUI
 import GevunCore
 
-private enum PlayerSheet: Equatable, Identifiable {
+private enum PlayerSheet: String, Identifiable {
     case lyrics, queue
-    case album(Album)
-    case artist(Artist)
-    var id: String {
-        switch self {
-        case .lyrics: "lyrics"
-        case .queue: "queue"
-        case .album(let album): "album:\(album.id)"
-        case .artist(let artist): "artist:\(artist.id)"
-        }
-    }
+    var id: String { rawValue }
 }
 
 struct NowPlayingView: View {
@@ -54,10 +45,7 @@ struct NowPlayingView: View {
                                 Text(song.title).font(.headline.weight(.bold)).lineLimit(2)
                                 if let albumName = song.album, !albumName.isEmpty {
                                     Button {
-                                        artistTask?.cancel()
-                                        if let destination = album(for: song) {
-                                            presentedSheet = .album(destination)
-                                        }
+                                        if let destination = album(for: song) { open(.album(destination)) }
                                     } label: {
                                         Text(albumName).font(.body).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
                                     }.buttonStyle(.plain).disabled(song.albumId == nil)
@@ -116,8 +104,6 @@ struct NowPlayingView: View {
                 switch sheet {
                 case .lyrics: LyricsView()
                 case .queue: PlayerQueueSheet()
-                case .album(let album): PlayerDetailSheet { AlbumDetailView(album: album) }
-                case .artist(let artist): PlayerDetailSheet { ArtistDetailView(artist: artist) }
                 }
             }.environment(store).environmentObject(player).presentationDragIndicator(.visible)
         }
@@ -198,6 +184,12 @@ struct NowPlayingView: View {
         onClose(0)
     }
 
+    /// Closes the player and slides the page in on the tab underneath, as Apple Music does.
+    private func open(_ page: PageRequest) {
+        store.pageRequest = page
+        close()
+    }
+
     private func album(for song: Song) -> Album? {
         if let album = store.albums.first(where: { $0.id == song.albumId }) { return album }
         if let id = song.albumId, let namespace = store.downloadNamespace,
@@ -229,6 +221,6 @@ struct NowPlayingView: View {
             return
         }
         let artist = store.artists.first { $0.id == id } ?? Artist(id: id, name: song.artistName)
-        presentedSheet = .artist(artist)
+        open(.artist(artist))
     }
 }
