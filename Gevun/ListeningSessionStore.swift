@@ -8,10 +8,12 @@ final class ListeningSessionStore {
     var automatic = true {
         didSet {
             guard automatic != oldValue, let namespace else { return }
+            UserDefaults.standard.set(automatic, forKey: PreferenceKey.queueSync(namespace))
+            // The saved queue is still being read; once it's in, the server's is fetched if this is on.
+            guard !loadingLocal else { return }
             restoreTask?.cancel()
             generation = UUID(); fetching = false
             worker?.cancel(); worker = nil
-            UserDefaults.standard.set(automatic, forKey: PreferenceKey.queueSync(namespace))
             if automatic {
                 initialFetchPending = true; startupRevision = player?.interactionRevision ?? 0; fetch()
             } else {
@@ -27,6 +29,8 @@ final class ListeningSessionStore {
     @ObservationIgnored private var startupRevision = 0
     @ObservationIgnored private var initialFetchPending = true
     @ObservationIgnored private var fetching = false
+    /// True while this device's saved queue is being read, so the server's isn't fetched before it.
+    @ObservationIgnored private var loadingLocal = false
     @ObservationIgnored private var restoreTask: Task<Void, Never>?
     @ObservationIgnored private var lastFetch = Date.distantPast
     @ObservationIgnored private var lastUpload = Date.distantPast
@@ -59,15 +63,28 @@ final class ListeningSessionStore {
         namespace = api.map { DownloadKey.namespace(for: $0.instance) }
         initialFetchPending = true
         lastFetch = .distantPast; lastUpload = .distantPast; retryAfter = .distantPast; status = nil
-        guard let namespace, let player else { return }
-        automatic = UserDefaults.standard.object(forKey: PreferenceKey.queueSync(namespace)) as? Bool ?? true
-        if let data = try? Data(contentsOf: file(namespace)),
-            let saved = try? JSONDecoder().decode(ListeningSession.self, from: data), saved.isValid
-        {
-            player.restorePaused(saved)
+        guard let namespace, let player else {
+            loadingLocal = false
+            return
         }
-        startupRevision = player.interactionRevision
-        if automatic { fetch() }
+        // A long queue can take a while to read, so it's read off the main thread and launch doesn't
+        // wait for it. The mini player appears once it's in.
+        loadingLocal = true
+        automatic = UserDefaults.standard.object(forKey: PreferenceKey.queueSync(namespace)) as? Bool ?? true
+        let generation = generation
+        let url = file(namespace)
+        let revision = player.interactionRevision
+        restoreTask = Task { [weak self] in
+            let saved = await Task.detached(priority: .userInitiated) {
+                (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(ListeningSession.self, from: $0) }
+            }.value
+            guard let self, self.generation == generation, let player = self.player else { return }
+            self.loadingLocal = false
+            // Something chosen in the meantime wins over the saved queue.
+            if let saved, saved.isValid, player.interactionRevision == revision { player.restorePaused(saved) }
+            self.startupRevision = player.interactionRevision
+            if self.automatic { self.fetch() }
+        }
     }
 
     func changed() {
@@ -146,7 +163,7 @@ final class ListeningSessionStore {
     }
 
     private func fetch() {
-        guard automatic, !fetching, let api else { return }
+        guard automatic, !fetching, !loadingLocal, let api else { return }
         fetching = true; lastFetch = Date()
         let generation = generation
         restoreTask = Task { [weak self] in

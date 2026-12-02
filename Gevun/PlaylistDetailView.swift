@@ -40,7 +40,7 @@ struct PlaylistDetailView: View {
     var body: some View {
         ArtworkPage(coverArt: shown.coverArt) {
             heading
-            PlayButton(kind: "playlist", songs: songs)
+            PlaybackButtons(kind: "playlist", songs: songs) { keepDownloadedButton }
         } content: {
             if let message { ErrorState(message: message) { Task { await load() } } }
             if loading && detail == nil {
@@ -97,6 +97,21 @@ struct PlaylistDetailView: View {
             }
             Text(songs.summary).font(.caption).foregroundStyle(theme.secondary).padding(.top, 20)
         }
+    }
+
+    /// Keeps every song in this playlist on the device, including ones added later.
+    private var keepDownloadedButton: some View {
+        let kept = store.keepsDownloaded(shown)
+        return Button {
+            store.setKeepsDownloaded(!kept, shown, songs: songs)
+        } label: {
+            GlassCircle(symbol: kept ? "arrow.down.circle.fill" : "arrow.down.circle")
+                .contentTransition(.symbolEffect(.replace))
+        }
+        .buttonStyle(.plain)
+        .disabled(detail == nil)
+        .sensoryFeedback(.selection, trigger: kept)
+        .accessibilityLabel("Keep Downloaded").accessibilityValue(kept ? "On" : "Off")
     }
 
     private var actions: some View {

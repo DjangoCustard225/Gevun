@@ -18,7 +18,7 @@ final class ArtworkCache {
     init() {
         cache.totalCostLimit = 60 * 1024 * 1024
         cache.countLimit = 180
-        Task { await disk.trim() }
+        Task.detached(priority: .background) { [disk] in await disk.trim() }
     }
 
     func cachedImage(id: String, api: NavidromeAPI, size: Int) -> UIImage? {
@@ -65,7 +65,7 @@ final class ArtworkCache {
         let local = downloads?.artworkURL(id, instance: api.instance)
         let disk = disk
         return Task<UIImage?, Never> {
-            // Files are read on the disk cache's own executor, never on the main thread.
+            // Files are read off the main thread, several at once.
             var data = await local.asyncFlatMap { await disk.read($0) }
             var fetched = false
             if data == nil { data = await disk.data(for: key) }
@@ -111,7 +111,10 @@ final class ArtworkCache {
 }
 
 /// Covers kept between launches so lists don't download them again. Least recently used files go first.
-actor ArtworkDiskCache {
+///
+/// Each cover is its own file and writes are atomic, so reads and writes run side by side off the main
+/// thread rather than queueing behind each other: a screenful of covers loads at once.
+final class ArtworkDiskCache: Sendable {
     private let directory: URL
     private let limit: Int64 = 200 * 1024 * 1024
 
@@ -121,9 +124,9 @@ actor ArtworkDiskCache {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
 
-    func read(_ url: URL) -> Data? { try? Data(contentsOf: url) }
+    @concurrent func read(_ url: URL) async -> Data? { try? Data(contentsOf: url) }
 
-    func data(for key: String) -> Data? {
+    @concurrent func data(for key: String) async -> Data? {
         let url = file(for: key)
         guard let data = try? Data(contentsOf: url) else { return nil }
         // Marks the file as recently used for trimming.
@@ -131,12 +134,14 @@ actor ArtworkDiskCache {
         return data
     }
 
-    func store(_ data: Data, for key: String) {
+    @concurrent func store(_ data: Data, for key: String) async {
         try? data.write(to: file(for: key), options: .atomic)
     }
 
-    /// Deletes the least recently used covers once the cache passes its limit.
-    func trim() {
+    /// Deletes the least recently used covers once the cache passes its limit. It looks at every
+    /// file, so it waits until launch is over and runs at the lowest priority.
+    @concurrent func trim() async {
+        try? await Task.sleep(for: .seconds(15))
         let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey]
         guard
             let files = try? FileManager.default.contentsOfDirectory(

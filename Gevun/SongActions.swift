@@ -55,6 +55,26 @@ struct FavoriteButton: View {
     }
 }
 
+/// The round favourite button beside an album's Play button, filled while it's a favourite.
+struct FavoriteCircle: View {
+    @Environment(AppStore.self) private var store
+    let id: String
+    let starred: String?
+    let kind: FavoriteKind
+    var body: some View {
+        let favorite = store.isFavorite(id, starred: starred)
+        Button {
+            Task { await store.setFavorite(!favorite, id: id, kind: kind) }
+        } label: {
+            GlassCircle(symbol: favorite ? "heart.fill" : "heart")
+                .contentTransition(.symbolEffect(.replace))
+        }
+        .buttonStyle(.plain)
+        .sensoryFeedback(.selection, trigger: favorite)
+        .accessibilityLabel(favorite ? "Remove from Favorites" : "Add to Favorites")
+    }
+}
+
 /// "Add to Playlist" submenu: the user's own playlists, most recently changed first, plus a new one.
 struct AddToPlaylistMenu: View {
     @Environment(AppStore.self) private var store

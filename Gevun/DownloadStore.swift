@@ -52,6 +52,10 @@ final class DownloadStore {
     @ObservationIgnored private var copyIndex: [DownloadKey: OfflineSong]?
     /// Songs whose cover, album and lyrics were already fetched (or tried) while this connection lasted.
     @ObservationIgnored private var metadataChecked: Set<DownloadKey> = []
+    /// False until `library.json` has been read, off the main thread, at launch.
+    @ObservationIgnored private var loaded = false
+    /// Changes and transfer events that arrived before the index was read, run once it has been.
+    @ObservationIgnored private var waitingForLoad: [() -> Void] = []
 
     static let sessionIdentifier = "app.gevun.music.downloads"
 
@@ -60,27 +64,6 @@ final class DownloadStore {
         root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("OfflineMusic", isDirectory: true)
         delegate = DownloadDelegate(root: root)
-        do {
-            try FileManager.default.createDirectory(
-                at: root, withIntermediateDirectories: true,
-                attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
-            var directory = root
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = true
-            try directory.setResourceValues(values)
-            let index = root.appendingPathComponent("library.json")
-            if FileManager.default.fileExists(atPath: index.path) {
-                library = try JSONDecoder().decode(DownloadLibrary.self, from: Data(contentsOf: index))
-            }
-            // One look at the folder rather than one file check per saved song.
-            let present = Set(try FileManager.default.contentsOfDirectory(atPath: root.path))
-            library.copies.removeAll { !present.contains($0.filename) }
-        } catch {
-            storageError = "Couldn't open download storage. \(error.localizedDescription)"
-        }
-        committedLibrary = library
-        // Property observers don't run during init.
-        publish()
         delegate.owner = self
         let config = URLSessionConfiguration.background(withIdentifier: Self.sessionIdentifier)
         config.sessionSendsLaunchEvents = true
@@ -106,6 +89,65 @@ final class DownloadStore {
             }
         }
         monitor.start(queue: DispatchQueue(label: "app.gevun.download-network"))
+        // A large index takes a moment to read, so launch doesn't wait for it.
+        Task { [weak self, root] in
+            let result = await Task.detached(priority: .userInitiated) {
+                Result { try Self.readLibrary(root: root) }
+            }.value
+            self?.finishLoading(result)
+        }
+    }
+
+    /// Reads the saved index and drops songs whose files are gone.
+    private nonisolated static func readLibrary(root: URL) throws -> DownloadLibrary {
+        try FileManager.default.createDirectory(
+            at: root, withIntermediateDirectories: true,
+            attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+        var directory = root
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try directory.setResourceValues(values)
+        var library = DownloadLibrary()
+        let index = root.appendingPathComponent("library.json")
+        if FileManager.default.fileExists(atPath: index.path) {
+            library = try JSONDecoder().decode(DownloadLibrary.self, from: Data(contentsOf: index))
+        }
+        // One look at the folder rather than one file check per saved song.
+        let present = Set(try FileManager.default.contentsOfDirectory(atPath: root.path))
+        library.copies.removeAll { !present.contains($0.filename) }
+        return library
+    }
+
+    private func finishLoading(_ result: Result<DownloadLibrary, any Error>) {
+        switch result {
+        case .success(let saved):
+            library = saved
+            committedLibrary = saved
+        case .failure(let error):
+            storageError = "Couldn't open download storage. \(error.localizedDescription)"
+        }
+        loaded = true
+        let waiting = waitingForLoad
+        waitingForLoad = []
+        for action in waiting { action() }
+    }
+
+    /// Returns once the saved index has been read, for work that compares against saved songs.
+    func ready() async {
+        guard !loaded else { return }
+        await withCheckedContinuation { continuation in
+            waitingForLoad.append { continuation.resume() }
+        }
+    }
+
+    /// Before the index has been read, keeps `action` for afterwards and returns true, so the caller
+    /// stops there instead of working on an empty index.
+    private func deferUntilLoaded(_ action: @escaping @MainActor (DownloadStore) -> Void) -> Bool {
+        guard !loaded else { return false }
+        waitingForLoad.append { [weak self] in
+            if let self { action(self) }
+        }
+        return true
     }
 
     var canTransfer: Bool { connected && (!wifiOnly || onWiFi) }
@@ -115,6 +157,7 @@ final class DownloadStore {
     }
 
     func configure(instances: [Instance]) {
+        if deferUntilLoaded({ $0.configure(instances: instances) }) { return }
         reconciling = true
         let revision = UUID()
         configurationRevision = revision
@@ -227,6 +270,7 @@ final class DownloadStore {
     func quality(namespace: String) -> DownloadQuality { library.preferences[namespace] ?? DownloadQuality() }
 
     func enqueue(_ songs: [Song], instance: Instance, quality: DownloadQuality, album: Album? = nil) {
+        if deferUntilLoaded({ $0.enqueue(songs, instance: instance, quality: quality, album: album) }) { return }
         guard storageError == nil else { return }
         let namespace = DownloadKey.namespace(for: instance)
         instances[namespace] = instance
@@ -240,6 +284,7 @@ final class DownloadStore {
     }
 
     func cancel(_ id: UUID) {
+        if deferUntilLoaded({ $0.cancel(id) }) { return }
         // Remove the job first: late delegate/validation callbacks cannot resurrect it.
         library.jobs.removeAll { $0.id == id }
         active.removeValue(forKey: id)?.cancel()
@@ -252,6 +297,7 @@ final class DownloadStore {
     }
 
     func retry(_ id: UUID) {
+        if deferUntilLoaded({ $0.retry(id) }) { return }
         restart([id])
         pump()
     }
@@ -262,6 +308,7 @@ final class DownloadStore {
     }
 
     func networkInterrupted(_ id: UUID) {
+        if deferUntilLoaded({ $0.networkInterrupted(id) }) { return }
         active[id] = nil
         guard let index = library.jobs.firstIndex(where: { $0.id == id }) else { return }
         library.jobs[index].state = .waiting
@@ -292,6 +339,7 @@ final class DownloadStore {
     }
 
     func remove(_ key: DownloadKey) {
+        if deferUntilLoaded({ $0.remove(key) }) { return }
         for job in library.jobs.filter({ $0.key == key }) { cancel(job.id) }
         let files = library.copies.filter { $0.key == key }.map { root.appendingPathComponent($0.filename) }
         library.copies.removeAll { $0.key == key }
@@ -304,6 +352,7 @@ final class DownloadStore {
     }
 
     func removeNamespace(_ namespace: String) {
+        if deferUntilLoaded({ $0.removeNamespace(namespace) }) { return }
         let ids = Set(library.jobs.filter { $0.key.namespace == namespace }.map { $0.id })
         let filenames = Set(library.copies.filter { $0.key.namespace == namespace }.map(\.filename))
         var updated = library
@@ -354,6 +403,8 @@ final class DownloadStore {
     }
 
     func received(_ id: UUID, file: URL) {
+        // A transfer finishing during launch: its job is only known once the index has been read.
+        if deferUntilLoaded({ $0.received(id, file: file) }) { return }
         active[id] = nil
         guard library.jobs.contains(where: { $0.id == id }), !reconciling else {
             if !library.jobs.contains(where: { $0.id == id }) { try? FileManager.default.removeItem(at: file) }
@@ -396,6 +447,7 @@ final class DownloadStore {
     }
 
     func fail(_ id: UUID, message: String) {
+        if deferUntilLoaded({ $0.fail(id, message: message) }) { return }
         active[id] = nil
         guard let index = library.jobs.firstIndex(where: { $0.id == id }) else { return }
         library.jobs[index].state = .failed
@@ -440,7 +492,8 @@ final class DownloadStore {
     /// includes this change succeeds, so files the saved index still points at are never deleted early.
     /// If saving fails, the index goes back to the last saved version until storage is retried.
     private func persist(then action: (() -> Void)? = nil) {
-        guard storageError == nil else { return }
+        // Never writes over the saved index before it has been read.
+        guard loaded, storageError == nil else { return }
         unsaved = true
         if let action { afterSave.append(action) }
         guard writer == nil else { return }

@@ -471,6 +471,8 @@ final class AppStore {
 
     /// Checks every kept playlist for new songs. Runs when the app connects to the server.
     func syncOfflinePlaylists() async {
+        // Songs already saved are only known once the downloads index has been read.
+        await downloads.ready()
         guard let api, downloads.connected else { return }
         for id in offlinePlaylistIDs {
             do {

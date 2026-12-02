@@ -38,7 +38,9 @@ struct AlbumDetailView: View {
     var body: some View {
         ArtworkPage(coverArt: displayedAlbum.coverArt ?? album.coverArt) {
             albumHeading
-            PlayButton(kind: "album", songs: songs)
+            PlaybackButtons(kind: "album", songs: songs) {
+                FavoriteCircle(id: album.id, starred: displayedAlbum.starred, kind: .album)
+            }
         } content: {
             if let message { ErrorState(message: message) { Task { await load() } } }
             if loading {
@@ -59,7 +61,6 @@ struct AlbumDetailView: View {
                     }
                     Section {
                         AddToPlaylistMenu(songs: songs)
-                        FavoriteButton(id: album.id, starred: displayedAlbum.starred, kind: .album)
                     }
                     Section {
                         ServerShareButton(ids: [album.id])

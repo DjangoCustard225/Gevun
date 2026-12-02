@@ -41,6 +41,8 @@ final class ScrobbleQueue {
         flushing = true
         defer { flushing = false }
         discardExpired()
+        // Saved once at the end, not after every listen sent.
+        defer { save() }
         for entry in entries where entry.namespace == namespace {
             do {
                 try await api.scrobble(entry.songID, at: entry.date)
@@ -48,7 +50,6 @@ final class ScrobbleQueue {
                 break
             } catch { /* Refused by the server: drop it like a sent one. */  }
             entries.removeAll { $0 == entry }
-            save()
         }
     }
 

@@ -3,6 +3,7 @@ import GevunCore
 
 /// Server lists saved on this device, per server, so pages open with their last-known content
 /// straight away and still have something to show offline. Files are read and written off the main thread.
+/// Writes and deletions take turns, so they land in order; reads run side by side, since writes are atomic.
 actor ServerCache {
     static let shared = ServerCache()
     private let root: URL
@@ -17,7 +18,9 @@ actor ServerCache {
         self.root = root
     }
 
-    func load<Value: Decodable & Sendable>(_ type: Value.Type, name: String, namespace: String) -> Value? {
+    @concurrent nonisolated func load<Value: Decodable & Sendable>(
+        _ type: Value.Type, name: String, namespace: String
+    ) async -> Value? {
         guard let data = try? Data(contentsOf: file(name, namespace: namespace)) else { return nil }
         return try? JSONDecoder().decode(type, from: data)
     }
@@ -39,7 +42,7 @@ actor ServerCache {
         try? FileManager.default.removeItem(at: root.appendingPathComponent(namespace, isDirectory: true))
     }
 
-    private func file(_ name: String, namespace: String) -> URL {
+    private nonisolated func file(_ name: String, namespace: String) -> URL {
         root.appendingPathComponent(namespace, isDirectory: true).appendingPathComponent(name + ".json")
     }
 }

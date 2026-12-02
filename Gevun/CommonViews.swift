@@ -30,32 +30,58 @@ struct ScrollPaginationTrigger: View {
     }
 }
 
-/// The round glass Play and Shuffle buttons under an album or playlist heading.
-struct PlayButton: View {
+/// The controls under an album or playlist heading: a round shuffle button, a wide white Play button and a
+/// round `trailing` button, all Liquid Glass.
+struct PlaybackButtons<Trailing: View>: View {
     /// "album" or "playlist", for VoiceOver.
     let kind: String
     let songs: [Song]
     @Environment(AppStore.self) private var store
+    /// The round button on the right, such as a `FavoriteCircle`.
+    @ViewBuilder var trailing: Trailing
+
     var body: some View {
-        HStack(spacing: 20) {
-            Button {
-                store.player.start(songs)
-            } label: {
-                Image(systemName: "play.fill").font(.system(size: 24, weight: .semibold))
-                    .offset(x: 2).frame(width: 44, height: 44)
+        GlassEffectContainer {
+            HStack(spacing: 16) {
+                Group {
+                    Button {
+                        store.player.start(songs, shuffle: true)
+                    } label: {
+                        GlassCircle(symbol: "shuffle")
+                    }
+                    .accessibilityLabel("Shuffle \(kind)")
+                    Button {
+                        store.player.start(songs)
+                    } label: {
+                        Label("Play", systemImage: "play.fill")
+                            .font(.title3.weight(.semibold)).foregroundStyle(.black)
+                            .lineLimit(1).minimumScaleFactor(0.7)
+                            .frame(width: 176, height: GlassCircle.side)
+                            .contentShape(.capsule)
+                            .glassEffect(.regular.tint(.white).interactive(), in: .capsule)
+                    }
+                    .accessibilityLabel("Play \(kind)").accessibilityHint("Play songs in \(kind) order")
+                    .accessibilityIdentifier("play-all")
+                }
+                // Nothing to play yet; the trailing button stays available.
+                .disabled(songs.isEmpty).opacity(songs.isEmpty ? 0.5 : 1)
+                trailing
             }
-            .accessibilityLabel("Play \(kind)").accessibilityHint("Play songs in \(kind) order")
-            .accessibilityIdentifier("play-all")
-            Button {
-                store.player.start(songs, shuffle: true)
-            } label: {
-                Image(systemName: "shuffle").font(.system(size: 20, weight: .semibold)).frame(width: 44, height: 44)
-            }
-            .accessibilityLabel("Shuffle \(kind)")
+            .buttonStyle(.plain)
         }
-        .buttonStyle(.glass).controlSize(.large).buttonBorderShape(.circle)
-        .foregroundStyle(.white).disabled(songs.isEmpty)
         .frame(maxWidth: .infinity)
+    }
+}
+
+/// A round Liquid Glass button face with a symbol, used beside the Play button.
+struct GlassCircle: View {
+    static let side: CGFloat = 56
+    let symbol: String
+    var body: some View {
+        Image(systemName: symbol).font(.title3.weight(.semibold)).foregroundStyle(.white)
+            .frame(width: Self.side, height: Self.side)
+            .contentShape(.circle)
+            .glassEffect(.regular.interactive(), in: .circle)
     }
 }
 
