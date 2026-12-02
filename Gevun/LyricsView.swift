@@ -8,7 +8,6 @@ struct LyricsView: View {
     @Environment(PlaybackInterfaceState.self) private var interface
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var versions: [StructuredLyrics] = []
     @State private var selection = 0
     @State private var loading = true
@@ -26,13 +25,15 @@ struct LyricsView: View {
 
     var body: some View {
         NavigationStack {
-            // Sideways, the song sits beside the lyrics. The lyrics keep their place in the layout, so
-            // turning the phone doesn't reload them.
-            HStack(spacing: 0) {
-                if verticalSizeClass == .compact { NowPlayingSummary().frame(width: 260) }
-                content.frame(maxWidth: 720)
+            // When the sheet is wider than tall, the song sits beside the lyrics. The lyrics keep their
+            // place in the layout, so rotating doesn't reload them.
+            GeometryReader { proxy in
+                HStack(spacing: 0) {
+                    if proxy.size.width > proxy.size.height { NowPlayingSummary().frame(width: 260) }
+                    content.frame(maxWidth: 720)
+                }
+                .frame(maxWidth: .infinity)
             }
-            .frame(maxWidth: .infinity)
             .background { LyricsBackdrop() }
             .navigationTitle("").navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)

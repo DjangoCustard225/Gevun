@@ -86,19 +86,18 @@ extension EnvironmentValues {
 }
 
 /// The scaffold shared by album, artist and playlist pages. Upright, a full-bleed cover stretches on
-/// pull above the heading and content. On a phone held sideways there's little height, so the cover
-/// sits on the left and the heading, buttons and content scroll beside it.
+/// pull above the heading and content. When the page is wider than tall, such as an iPad held
+/// sideways, the cover sits on the left and the heading, buttons and content scroll beside it.
 struct ArtworkPage<Header: View, Content: View>: View {
     let coverArt: String?
     /// Artist pictures are round, like everywhere else artists appear.
     var round = false
     @ViewBuilder var header: Header
     @ViewBuilder var content: Content
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     var body: some View {
-        Group {
-            if verticalSizeClass == .compact { split } else { upright }
+        GeometryReader { proxy in
+            if proxy.size.width > proxy.size.height { split } else { upright }
         }
         .navigationTitle("").navigationBarTitleDisplayMode(.inline)
         .pageBackground()
@@ -123,10 +122,10 @@ struct ArtworkPage<Header: View, Content: View>: View {
     }
 
     /// The cover as tall as the space allows, level with the heading. The heading and its buttons
-    /// share one row, so songs show without scrolling even under the tab bar and mini player.
+    /// share one row, so songs show without scrolling.
     private var split: some View {
         GeometryReader { proxy in
-            let side = max(0, min(proxy.size.height - 16, proxy.size.width * 0.4))
+            let side = max(0, min(proxy.size.height - 16, proxy.size.width * 0.4, 640))
             HStack(alignment: .top, spacing: 28) {
                 ArtworkView(
                     id: coverArt, size: 1200, cornerRadius: round ? 1000 : Theme.playerArtworkCornerRadius

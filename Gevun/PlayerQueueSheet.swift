@@ -35,20 +35,21 @@ private struct PlayerQueueView: View {
     @Environment(\.appTheme) private var theme
     @Environment(AppStore.self) private var store
     @Environment(PlaybackInterfaceState.self) private var interface
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
     private var player: PlayerStore { store.player }
     let onSelect: () -> Void
     private var upNext: Int { max(0, interface.queue.songs.count - interface.queue.index - 1) }
-    /// Sideways, the playing song sits beside the list instead of at its top.
-    private var sideways: Bool { verticalSizeClass == .compact }
     var body: some View {
-        HStack(spacing: 0) {
-            if sideways { NowPlayingSummary().frame(width: 260) }
-            list
+        // When the sheet is wider than tall, the playing song sits beside the list instead of at its top.
+        GeometryReader { proxy in
+            let sideways = proxy.size.width > proxy.size.height
+            HStack(spacing: 0) {
+                if sideways { NowPlayingSummary().frame(width: 260) }
+                list(sideways: sideways)
+            }
         }
     }
 
-    private var list: some View {
+    private func list(sideways: Bool) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if upNext > 0 {
