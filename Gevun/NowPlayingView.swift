@@ -18,7 +18,7 @@ private enum PlayerSheet: Equatable, Identifiable {
 struct NowPlayingView: View {
     @Environment(\.appTheme) private var theme
     @Environment(AppStore.self) private var store
-    @EnvironmentObject private var interface: PlaybackInterfaceState
+    @Environment(PlaybackInterfaceState.self) private var interface
     private var player: PlayerStore { store.player }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let safeAreaInsets: EdgeInsets
@@ -33,56 +33,18 @@ struct NowPlayingView: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let bodyHeight = max(0, geometry.size.height - safeAreaInsets.top - safeAreaInsets.bottom - 80)
-            let controlsHeight = metadataHeight + 44 + 72 + 36 + (interface.error == nil ? 0 : playbackErrorHeight + 12)
-            let width = max(0, min(640, geometry.size.width - 24, bodyHeight - controlsHeight))
+            let landscape = geometry.size.width > geometry.size.height
             ZStack(alignment: .bottom) {
                 PlayerBackdrop()
-                Group {
-                    if let song = interface.current {
-                        VStack(spacing: 12) {
-                            ArtworkView(id: song.coverArt, size: 1200, cornerRadius: Theme.playerArtworkCornerRadius)
-                                .frame(width: width, height: width)
-                                .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
-                            PlayerSeekView()
-                            VStack(spacing: 4) {
-                                Button {
-                                    artistTask = Task { await openArtist(song) }
-                                } label: {
-                                    Text(song.artistName).font(.body).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
-                                }.buttonStyle(.plain).disabled(openingArtist).accessibilityHint("Open artist page")
-                                Text(song.title).font(.headline.weight(.bold)).lineLimit(2)
-                                if let albumName = song.album, !albumName.isEmpty {
-                                    Button {
-                                        artistTask?.cancel()
-                                        if let destination = album(for: song) {
-                                            presentedSheet = .album(destination)
-                                        }
-                                    } label: {
-                                        Text(albumName).font(.body).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
-                                    }.buttonStyle(.plain).disabled(song.albumId == nil)
-                                        .accessibilityHint("Open album page")
-                                }
-                            }.multilineTextAlignment(.center).frame(maxWidth: .infinity)
-                                .frame(height: metadataHeight)
-                            transportControls
-                            if let error = interface.error {
-                                VStack(spacing: 6) {
-                                    Text(error).font(.caption).foregroundStyle(.orange).multilineTextAlignment(.center)
-                                    Button("Retry playback", systemImage: "arrow.clockwise") { player.retry() }
-                                        .buttonStyle(.bordered)
-                                }
-                            }
-                        }.frame(minHeight: bodyHeight, alignment: .top)
-                            .padding(.horizontal, 12).padding(.top, safeAreaInsets.top + 4)
-                            .padding(.bottom, safeAreaInsets.bottom + 76)
-                            .frame(maxWidth: 664).frame(maxWidth: .infinity)
-                    }
+                if landscape {
+                    if let song = interface.current { landscapeLayout(song, in: geometry.size) }
+                } else {
+                    if let song = interface.current { portraitLayout(song, in: geometry.size) }
+                    bottomControls
+                        .padding(.horizontal, 20).frame(maxWidth: 664)
+                        .frame(maxWidth: .infinity)
+                        .padding(.bottom, safeAreaInsets.bottom + 12)
                 }
-                bottomControls
-                    .padding(.horizontal, 20).frame(maxWidth: 664)
-                    .frame(maxWidth: .infinity)
-                    .padding(.bottom, safeAreaInsets.bottom + 12)
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
             .modifier(PlayerSurfaceMotion(motion: motion, reduceMotion: reduceMotion))
@@ -97,7 +59,7 @@ struct NowPlayingView: View {
                 motion.interrupt()
             }
         }
-        .onChange(of: interface.current?.id) { _, _ in artistTask?.cancel() }
+        .onChange(of: interface.currentID) { _, _ in artistTask?.cancel() }
         .onChange(of: store.sessionID) { _, _ in
             artistTask?.cancel()
             presentedSheet = nil
@@ -128,6 +90,89 @@ struct NowPlayingView: View {
             Button("OK", role: .cancel) { artistError = nil }
         } message: {
             Text(artistError ?? "")
+        }
+    }
+
+    /// Cover on top, then the song and controls, with Lyrics, Repeat and Queue pinned to the bottom.
+    private func portraitLayout(_ song: Song, in size: CGSize) -> some View {
+        let bodyHeight = max(0, size.height - safeAreaInsets.top - safeAreaInsets.bottom - 80)
+        let controlsHeight = metadataHeight + 44 + 72 + 36 + (interface.error == nil ? 0 : playbackErrorHeight + 12)
+        let width = max(0, min(640, size.width - 24, bodyHeight - controlsHeight))
+        return VStack(spacing: 12) {
+            artwork(song, side: width)
+            PlayerSeekView()
+            metadata(song).frame(height: metadataHeight)
+            transportControls
+            playbackError
+        }.frame(minHeight: bodyHeight, alignment: .top)
+            .padding(.horizontal, 12).padding(.top, safeAreaInsets.top + 4)
+            .padding(.bottom, safeAreaInsets.bottom + 76)
+            .frame(maxWidth: 664).frame(maxWidth: .infinity)
+    }
+
+    /// The cover fills the height on the left; the song and every control share the right side.
+    private func landscapeLayout(_ song: Song, in size: CGSize) -> some View {
+        let leading = max(safeAreaInsets.leading, 16) + 8
+        let trailing = max(safeAreaInsets.trailing, 16) + 8
+        let top = safeAreaInsets.top + 16
+        let bottom = max(safeAreaInsets.bottom, 12) + 4
+        let spacing: CGFloat = 32
+        let side = max(0, min(size.height - top - bottom, (size.width - leading - trailing - spacing) * 0.55, 760))
+        return HStack(spacing: spacing) {
+            artwork(song, side: side)
+            VStack(spacing: 10) {
+                Spacer(minLength: 0)
+                // The song details give up space first when an error needs room.
+                metadata(song).frame(maxHeight: metadataHeight).layoutPriority(-1)
+                PlayerSeekView()
+                transportControls
+                playbackError
+                Spacer(minLength: 0)
+                bottomControls
+            }
+            .frame(maxWidth: 520, maxHeight: side)
+            .frame(maxWidth: .infinity)
+        }
+        .padding(.leading, leading).padding(.trailing, trailing)
+        .padding(.top, top).padding(.bottom, bottom)
+        .frame(width: size.width, height: size.height)
+    }
+
+    private func artwork(_ song: Song, side: CGFloat) -> some View {
+        ArtworkView(id: song.coverArt, size: 1200, cornerRadius: Theme.playerArtworkCornerRadius)
+            .frame(width: side, height: side)
+            .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
+    }
+
+    private func metadata(_ song: Song) -> some View {
+        VStack(spacing: 4) {
+            Button {
+                artistTask = Task { await openArtist(song) }
+            } label: {
+                Text(song.artistName).font(.body).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
+            }.buttonStyle(.plain).disabled(openingArtist).accessibilityHint("Open artist page")
+            Text(song.title).font(.headline.weight(.bold)).lineLimit(2)
+            if let albumName = song.album, !albumName.isEmpty {
+                Button {
+                    artistTask?.cancel()
+                    if let destination = album(for: song) {
+                        presentedSheet = .album(destination)
+                    }
+                } label: {
+                    Text(albumName).font(.body).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                }.buttonStyle(.plain).disabled(song.albumId == nil)
+                    .accessibilityHint("Open album page")
+            }
+        }.multilineTextAlignment(.center).frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder private var playbackError: some View {
+        if let error = interface.error {
+            VStack(spacing: 6) {
+                Text(error).font(.caption).foregroundStyle(.orange).multilineTextAlignment(.center)
+                Button("Retry playback", systemImage: "arrow.clockwise") { player.retry() }
+                    .buttonStyle(.bordered)
+            }
         }
     }
 

@@ -39,7 +39,8 @@ struct GenresView: View {
         }
         .navigationTitle("Genres")
         .pageBackground()
-        .task(id: store.sessionID) { await load() }
+        .task(id: "\(store.sessionID):\(store.downloads.connected)") { await load() }
+        .refreshable { await load() }
     }
 
     private func load() async {
@@ -63,6 +64,8 @@ struct GenreAlbumsView: View {
     @Environment(AppStore.self) private var store
     let genre: String
     @State private var albums: [Album] = []
+    /// How far into the server's list the loaded pages reach. Duplicates removed from `albums` still count.
+    @State private var offset = 0
     @State private var more = true
     @State private var loading = false
     @State private var message: String?
@@ -85,7 +88,8 @@ struct GenreAlbumsView: View {
         }
         .navigationTitle(genre)
         .pageBackground()
-        .listeningLinkPresentation()
+        .refreshable { await load(more: false) }
+        .sharePresentation()
     }
 
     private func load(more next: Bool) async {
@@ -93,12 +97,14 @@ struct GenreAlbumsView: View {
         loading = true
         defer { loading = false }
         do {
+            let start = next ? offset : 0
             let page = try await api.albums(
-                type: "byGenre", genre: genre, offset: next ? albums.count : 0, size: NavidromeAPI.albumPageSize)
+                type: "byGenre", genre: genre, offset: start, size: NavidromeAPI.albumPageSize)
             guard store.api === api, !Task.isCancelled else { return }
             let merged = ((next ? albums : []) + page).uniqued()
             more = page.count == NavidromeAPI.albumPageSize && merged.count > (next ? albums.count : 0)
             albums = merged
+            offset = start + page.count
             message = nil
         } catch {
             guard store.api === api, !Task.isCancelled else { return }

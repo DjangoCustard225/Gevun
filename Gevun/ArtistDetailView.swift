@@ -4,6 +4,7 @@ import GevunCore
 struct ArtistDetailView: View {
     @Environment(\.appTheme) private var theme
     @Environment(AppStore.self) private var store
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     let artist: Artist
     @State private var detail: Artist?
     @State private var info: ArtistInfo?
@@ -16,19 +17,22 @@ struct ArtistDetailView: View {
     @State private var revision = UUID()
     @State private var topSongs: [Song] = []
     @State private var topSongsLoading = true
+    /// True while the page shows only downloaded albums because the server couldn't be reached.
+    @State private var showingSaved = false
 
     private var albums: [Album] { detail?.albums ?? [] }
     private var related: [Artist] { info?.relatedArtists(excluding: artist.id) ?? [] }
 
     var body: some View {
-        ArtworkPage(coverArt: detail?.coverArt ?? artist.coverArt) {
+        ArtworkPage(coverArt: detail?.coverArt ?? artist.coverArt, landscapeLayout: .banner) {
+            VStack(spacing: 12) {
+                Text(detail?.name ?? artist.name).font(.title2.weight(.bold)).foregroundStyle(.white)
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity).accessibilityAddTraits(.isHeader)
+                about
+            }
+        } content: {
             VStack(alignment: .leading, spacing: 24) {
-                VStack(spacing: 12) {
-                    Text(detail?.name ?? artist.name).font(.title2.weight(.bold)).foregroundStyle(.white)
-                        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity).accessibilityAddTraits(.isHeader)
-                    about
-                }
                 if topSongsLoading || !topSongs.isEmpty { topSongsSection }
                 VStack(alignment: .leading, spacing: 12) {
                     SectionTitle(title: "Albums")
@@ -57,7 +61,10 @@ struct ArtistDetailView: View {
                 .presentationDragIndicator(.visible)
         }
         .task(id: "\(store.sessionID):\(artist.id)") { await load() }
-        .listeningLinkPresentation()
+        .onChange(of: store.downloads.connected) { _, connected in
+            if connected && showingSaved { Task { await load() } }
+        }
+        .sharePresentation()
     }
 
     private var about: some View {
@@ -93,6 +100,9 @@ struct ArtistDetailView: View {
                     ProgressView().controlSize(.small)
                     Text("Loading artist details…").font(.subheadline).foregroundStyle(theme.secondary)
                 }
+            } else if showingSaved {
+                Text("Connect to your server for artist details.")
+                    .font(.subheadline).foregroundStyle(theme.secondary)
             } else if infoFailed {
                 HStack {
                     Text("Artist details couldn’t load.").font(.subheadline).foregroundStyle(theme.secondary)
@@ -132,13 +142,20 @@ struct ArtistDetailView: View {
 
     /// The server's most played songs for this artist, five to a page, swiping sideways for the next five.
     /// Hidden when the server can't rank them.
+    /// Sideways on a phone, each page shows two columns of five songs side by side.
+    private var topSongColumns: Int { verticalSizeClass == .compact ? 2 : 1 }
+
     private var topSongsSection: some View {
         VStack(alignment: .leading, spacing: 4) {
             SectionTitle(title: "Top Songs")
             if topSongsLoading {
                 // Hold the section's space while the server ranks songs, so the albums below don't jump.
-                ForEach(0..<5, id: \.self) { _ in placeholderRow }
-                    .accessibilityHidden(true)
+                HStack(alignment: .top, spacing: 24) {
+                    ForEach(0..<topSongColumns, id: \.self) { _ in
+                        VStack(spacing: 0) { ForEach(0..<5, id: \.self) { _ in placeholderRow } }
+                    }
+                }
+                .accessibilityHidden(true)
             } else {
                 topSongPages
             }
@@ -146,13 +163,20 @@ struct ArtistDetailView: View {
     }
 
     private var topSongPages: some View {
-        let pages = stride(from: 0, to: topSongs.count, by: 5).map { $0..<min($0 + 5, topSongs.count) }
+        let size = 5 * topSongColumns
+        let pages = stride(from: 0, to: topSongs.count, by: size).map { $0..<min($0 + size, topSongs.count) }
         return ScrollView(.horizontal) {
             LazyHStack(alignment: .top, spacing: 40) {
                 ForEach(pages, id: \.self) { page in
-                    VStack(spacing: 0) {
-                        ForEach(page, id: \.self) { index in
-                            SongRow(song: topSongs[index]) { store.player.play(topSongs, at: index) }
+                    HStack(alignment: .top, spacing: 24) {
+                        ForEach(0..<topSongColumns, id: \.self) { column in
+                            let start = page.lowerBound + column * 5
+                            VStack(spacing: 0) {
+                                ForEach(start..<max(start, min(start + 5, page.upperBound)), id: \.self) { index in
+                                    SongRow(song: topSongs[index]) { store.player.play(topSongs, at: index) }
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .top)
                         }
                     }
                     // The container width already excludes the 20-point margins, so each page fills the
@@ -216,6 +240,21 @@ struct ArtistDetailView: View {
         infoFailed = false
         topSongs = []
         topSongsLoading = true
+        showingSaved = !store.downloads.connected
+        guard !showingSaved else {
+            // Offline: this artist's downloaded albums, and nothing that needs the server.
+            let namespace = DownloadKey.namespace(for: api.instance)
+            let saved = store.downloads.downloadedAlbums(namespace: namespace).filter { album in
+                album.artistId == artist.id || album.artists?.contains { $0.id == artist.id } == true
+                    || album.artistName == artist.name
+            }
+            detail = Artist(id: artist.id, name: artist.name, coverArt: artist.coverArt, album: saved)
+            if saved.isEmpty { message = "Nothing by this artist is downloaded. Connect to your server to see more." }
+            loading = false
+            infoLoading = false
+            topSongsLoading = false
+            return
+        }
         async let library: Void = loadAlbums(api, token: token)
         async let metadata: Void = loadInfo(api, token: token)
         async let popular: Void = loadTopSongs(api, token: token)

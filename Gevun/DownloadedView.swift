@@ -38,7 +38,8 @@ struct DownloadedView: View {
             if kind == .songs && !copies.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        PlayActions(songs: copies.map(\.song))
+                        Section { PlayActions(songs: copies.map(\.song)) }
+                        DownloadExportButton(copies: copies, title: "Export All")
                     } label: {
                         Image(systemName: "ellipsis")
                     }.accessibilityLabel("Downloaded songs actions")
@@ -46,6 +47,6 @@ struct DownloadedView: View {
             }
         }
         .pageBackground()
-        .listeningLinkPresentation()
+        .sharePresentation()
     }
 }

@@ -4,7 +4,7 @@ import GevunCore
 struct QueueSyncView: View {
     @Environment(\.appTheme) private var theme
     @Environment(AppStore.self) private var store
-    @EnvironmentObject private var interface: PlaybackInterfaceState
+    @Environment(PlaybackInterfaceState.self) private var interface
     @State private var busy = false
     @State private var message: String?
 
@@ -19,7 +19,7 @@ struct QueueSyncView: View {
             Section {
                 Button("Save current queue", systemImage: "icloud.and.arrow.up") {
                     Task { await transfer(restoring: false) }
-                }.disabled(interface.current == nil || busy)
+                }.disabled(interface.currentID == nil || busy)
                 Button("Resume saved queue", systemImage: "icloud.and.arrow.down") {
                     Task { await transfer(restoring: true) }
                 }.disabled(busy)

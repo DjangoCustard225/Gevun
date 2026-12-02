@@ -30,10 +30,14 @@ final class ListeningSessionStore {
     @ObservationIgnored private var restoreTask: Task<Void, Never>?
     @ObservationIgnored private var lastFetch = Date.distantPast
     @ObservationIgnored private var lastUpload = Date.distantPast
+    /// After a failed upload, routine saves wait until this time so an unreachable server isn't asked every 5 seconds.
+    @ObservationIgnored private var retryAfter = Date.distantPast
     @ObservationIgnored private var pending: ListeningSession?
     @ObservationIgnored private var worker: Task<Void, Never>?
     @ObservationIgnored private var timer: Task<Void, Never>?
     @ObservationIgnored private var changeTask: Task<Void, Never>?
+    @ObservationIgnored private var unsaved: (snapshot: ListeningSession, url: URL)?
+    @ObservationIgnored private var saving: Task<Void, Never>?
     private let directory: URL
 
     init(player: PlayerStore) {
@@ -54,7 +58,7 @@ final class ListeningSessionStore {
         self.api = api
         namespace = api.map { DownloadKey.namespace(for: $0.instance) }
         initialFetchPending = true
-        lastFetch = .distantPast; lastUpload = .distantPast; status = nil
+        lastFetch = .distantPast; lastUpload = .distantPast; retryAfter = .distantPast; status = nil
         guard let namespace, let player else { return }
         automatic = UserDefaults.standard.object(forKey: PreferenceKey.queueSync(namespace)) as? Bool ?? true
         if let data = try? Data(contentsOf: file(namespace)),
@@ -79,12 +83,7 @@ final class ListeningSessionStore {
         guard let player, let namespace, player.current != nil else { return }
         guard urgent || player.isPlaying || pending != nil else { return }
         let snapshot = ListeningSession(queue: player.queue, position: player.elapsed)
-        do {
-            try FileManager.default.createDirectory(
-                at: directory, withIntermediateDirectories: true,
-                attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
-            try JSONEncoder().encode(snapshot).write(to: file(namespace), options: .atomic)
-        } catch { status = "Couldn't save the listening position on this device." }
+        save(snapshot, to: file(namespace))
         guard automatic else { return }
         if initialFetchPending {
             if Date().timeIntervalSince(lastFetch) >= 30 { fetch() }
@@ -94,6 +93,7 @@ final class ListeningSessionStore {
             return
         }
         pending = snapshot
+        if !urgent && Date() < retryAfter { return }
         upload()
     }
 
@@ -107,11 +107,43 @@ final class ListeningSessionStore {
 
     func remove(instance: Instance) {
         let namespace = DownloadKey.namespace(for: instance)
+        if unsaved?.url == file(namespace) { unsaved = nil }
         try? FileManager.default.removeItem(at: file(namespace))
         UserDefaults.standard.removeObject(forKey: PreferenceKey.queueSync(namespace))
     }
 
     private func file(_ namespace: String) -> URL { directory.appendingPathComponent(namespace + ".json") }
+
+    /// Writes the position off the main thread, so encoding a long queue never costs a frame. Only the
+    /// newest snapshot is written; ones taken while a write is running are replaced, not queued.
+    private func save(_ snapshot: ListeningSession, to url: URL) {
+        unsaved = (snapshot, url)
+        guard saving == nil else { return }
+        let directory = directory
+        saving = Task { [weak self] in
+            // Finishes the write even if the app is leaving the foreground.
+            let background = BackgroundActivity(name: "Save listening position")
+            defer { background.end() }
+            while let (snapshot, url) = self?.takeUnsaved() {
+                let saved = await Task.detached(priority: .utility) {
+                    do {
+                        try FileManager.default.createDirectory(
+                            at: directory, withIntermediateDirectories: true,
+                            attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+                        try JSONEncoder().encode(snapshot).write(to: url, options: .atomic)
+                        return true
+                    } catch { return false }
+                }.value
+                if !saved { self?.status = "Couldn't save the listening position on this device." }
+            }
+            self?.saving = nil
+        }
+    }
+
+    private func takeUnsaved() -> (ListeningSession, URL)? {
+        defer { unsaved = nil }
+        return unsaved
+    }
 
     private func fetch() {
         guard automatic, !fetching, let api else { return }
@@ -155,10 +187,12 @@ final class ListeningSessionStore {
                     try await api.saveQueue(
                         songs: snapshot.queue.songs, index: snapshot.queue.index, position: snapshot.position)
                     guard self.generation == generation, !Task.isCancelled else { return }
-                    self.lastUpload = Date(); self.status = "Queue saved to Navidrome."
+                    self.lastUpload = Date(); self.retryAfter = .distantPast
+                    self.status = "Queue saved to Navidrome."
                 } catch {
                     guard self.generation == generation, !Task.isCancelled else { return }
                     if self.pending == nil { self.pending = snapshot }
+                    self.retryAfter = Date().addingTimeInterval(30)
                     self.status = "Server sync couldn't finish. Your queue is saved on this device."
                     return
                 }

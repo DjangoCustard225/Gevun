@@ -11,6 +11,8 @@ struct MusicSearchView: View {
     @State private var revision = UUID()
     @State private var offsets = (albums: 0, artists: 0, songs: 0)
     @State private var hasMore = false
+    /// Offline, results come from downloaded music instead of the server.
+    @State private var searchedDownloads = false
     private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
     private enum SearchFilter: String, CaseIterable {
         case all = "All", albums = "Albums", artists = "Artists", songs = "Tracks"
@@ -29,6 +31,10 @@ struct MusicSearchView: View {
                         Picker("Search filter", selection: $filter) {
                             ForEach(SearchFilter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                         }.pickerStyle(.segmented)
+                        if searchedDownloads {
+                            Label("Offline · showing downloaded music", systemImage: "arrow.down.circle")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
                         if let message { ErrorState(message: message) { Task { await search(more: false) } } }
                         if !results.isEmpty { resultContent }
                         if loading {
@@ -48,7 +54,7 @@ struct MusicSearchView: View {
             }
         }
         .navigationTitle("Search").pageBackground()
-        .task(id: term) {
+        .task(id: "\(term):\(store.downloads.connected)") {
             revision = UUID()
             results = SearchResults()
             message = nil
@@ -65,7 +71,7 @@ struct MusicSearchView: View {
                 await search(more: false)
             } catch { /* Superseded keystrokes are intentionally cancelled. */  }
         }
-        .listeningLinkPresentation()
+        .sharePresentation()
     }
 
     private var visibleResultsEmpty: Bool {
@@ -79,7 +85,7 @@ struct MusicSearchView: View {
     @ViewBuilder private var resultContent: some View {
         if (filter == .all || filter == .albums) && !results.albums.isEmpty {
             if filter == .all { SectionTitle(title: "Albums") }
-            AlbumGrid(albums: results.albums)
+            AlbumGrid(albums: results.albums, downloadedOnly: searchedDownloads)
         }
         if (filter == .all || filter == .artists) && !results.artists.isEmpty {
             if filter == .all { SectionTitle(title: "Artists") }
@@ -94,6 +100,14 @@ struct MusicSearchView: View {
     private func search(more: Bool) async {
         guard let api = store.api, !term.isEmpty else { return }
         if more && loading { return }
+        searchedDownloads = !store.downloads.connected
+        if searchedDownloads {
+            results = searchDownloads(term, namespace: DownloadKey.namespace(for: api.instance))
+            hasMore = false
+            loading = false
+            message = nil
+            return
+        }
         let term = term
         let token = UUID()
         revision = token
@@ -114,5 +128,19 @@ struct MusicSearchView: View {
                 [page.albums.count, page.artists.count, page.songs.count].contains(NavidromeAPI.searchPageSize)
                 && (albums.count + artists.count + songs.count > old.albums.count + old.artists.count + old.songs.count)
         } catch { if !Task.isCancelled, revision == token { message = friendlyError(error) } }
+    }
+
+    /// Downloaded songs and albums whose title, artist or album match every word typed.
+    private func searchDownloads(_ term: String, namespace: String) -> SearchResults {
+        let words = term.split(separator: " ").map(String.init)
+        func matches(_ fields: [String?]) -> Bool {
+            let text = fields.compactMap { $0 }.joined(separator: " ")
+            return words.allSatisfy { text.localizedStandardContains($0) }
+        }
+        let songs = store.downloads.copies(namespace: namespace).map(\.song)
+            .filter { matches([$0.title, $0.artistName, $0.album]) }
+        let albums = store.downloads.downloadedAlbums(namespace: namespace)
+            .filter { matches([$0.name, $0.artistName]) }
+        return SearchResults(album: albums, song: songs)
     }
 }

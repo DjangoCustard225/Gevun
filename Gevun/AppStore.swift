@@ -71,6 +71,8 @@ final class AppStore {
         } catch { notice = error.localizedDescription }
         downloads.configure(instances: instances)
         DownloadAppDelegate.attach(downloads)
+        // Copies left by exports from an earlier launch are no longer being shared.
+        Task.detached(priority: .background) { DownloadAudioExport.removeSessions(olderThan: 60) }
     }
 
     func connect(_ instance: Instance) async throws {
@@ -78,6 +80,7 @@ final class AppStore {
         let version = try await candidate.ping()
         try Task.checkCancellation()
         var saved = instances
+        let previous = saved.first { $0.id == instance.id }
         if let index = saved.firstIndex(where: { $0.id == instance.id }) {
             saved[index] = instance
         } else {
@@ -86,7 +89,18 @@ final class AppStore {
         try Credentials.save(saved)
         instances = saved
         downloads.configure(instances: saved)
-        activate(instance.id)
+        // Editing another server leaves the current one playing, and renaming the current one
+        // doesn't restart it. New servers, and new details for the current one, switch over.
+        if let previous {
+            guard activeID == instance.id else { return }
+            if previous.url != instance.url || previous.username != instance.username
+                || previous.password != instance.password
+            {
+                activate(instance.id)
+            }
+        } else {
+            activate(instance.id)
+        }
         serverVersion = version
     }
 
@@ -125,8 +139,9 @@ final class AppStore {
         if let removed {
             let namespace = DownloadKey.namespace(for: removed)
             Task { await ServerCache.shared.remove(namespace: namespace) }
+            UserDefaults.standard.removeObject(forKey: PreferenceKey.offlinePlaylists(namespace))
             player.listening.remove(instance: removed)
-            player.scrobbles.remove(namespace: DownloadKey.namespace(for: removed))
+            player.scrobbles.remove(namespace: namespace)
         }
     }
 
@@ -290,7 +305,9 @@ final class AppStore {
         if failure != nil, saved.isEmpty {
             notice = failure
         } else if tracks.isEmpty {
-            notice = "This album has no available tracks."
+            notice =
+                downloads.connected
+                ? "This album has no available tracks." : "None of this album is downloaded. Connect to play it."
         } else {
             return tracks
         }
@@ -386,23 +403,38 @@ final class AppStore {
 
     @discardableResult
     func deletePlaylist(_ playlist: Playlist) async -> Bool {
-        await changePlaylists { try await $0.deletePlaylist(playlist.id) }
+        let deleted = await changePlaylists { try await $0.deletePlaylist(playlist.id) }
+        if deleted, keepsDownloaded(playlist) { setKeepsDownloaded(false, playlist, songs: []) }
+        return deleted
     }
 
+    /// Plays a playlist from the server, or from its saved copy when kept downloaded and offline.
     func playPlaylist(_ playlist: Playlist, shuffle: Bool = false) async {
         guard let api else { return }
         let session = sessionID
-        do {
-            let tracks = try await api.playlist(playlist.id).songs
-            guard sessionID == session, !Task.isCancelled else { return }
-            guard !tracks.isEmpty else {
-                notice = "This playlist has no songs."
-                return
+        var tracks: [Song]
+        if downloads.connected {
+            do {
+                tracks = try await api.playlist(playlist.id).songs
+            } catch {
+                guard let saved = await savedPlaylistSongs(playlist.id) else {
+                    if sessionID == session, !Task.isCancelled { notice = friendlyError(error) }
+                    return
+                }
+                tracks = saved
             }
-            player.start(tracks, shuffle: shuffle)
-        } catch {
-            if sessionID == session, !Task.isCancelled { notice = friendlyError(error) }
+        } else if let saved = await savedPlaylistSongs(playlist.id) {
+            tracks = saved
+        } else {
+            notice = "Connect to your server to play this playlist, or keep it downloaded to play it offline."
+            return
         }
+        guard sessionID == session, !Task.isCancelled else { return }
+        guard !tracks.isEmpty else {
+            notice = "This playlist has no songs."
+            return
+        }
+        player.start(tracks, shuffle: shuffle)
     }
 
     // MARK: Playlists kept downloaded
@@ -416,7 +448,12 @@ final class AppStore {
         guard let namespace = downloadNamespace else { return }
         if keep { offlinePlaylistIDs.insert(playlist.id) } else { offlinePlaylistIDs.remove(playlist.id) }
         UserDefaults.standard.set(Array(offlinePlaylistIDs), forKey: PreferenceKey.offlinePlaylists(namespace))
-        if keep { syncOfflinePlaylist(playlist.id, songs: songs) }
+        if keep {
+            syncOfflinePlaylist(playlist.id, songs: songs)
+        } else {
+            // Downloaded songs stay; only the saved song list goes.
+            Task { await ServerCache.shared.remove(name: "playlist-" + playlist.id, namespace: namespace) }
+        }
     }
 
     /// Saves a kept playlist's song list for offline use and downloads any songs not yet on the device.
@@ -436,8 +473,20 @@ final class AppStore {
     func syncOfflinePlaylists() async {
         guard let api, downloads.connected else { return }
         for id in offlinePlaylistIDs {
-            guard let playlist = try? await api.playlist(id), self.api === api, !Task.isCancelled else { continue }
-            syncOfflinePlaylist(id, songs: playlist.songs)
+            do {
+                let playlist = try await api.playlist(id)
+                guard self.api === api, !Task.isCancelled else { return }
+                syncOfflinePlaylist(id, songs: playlist.songs)
+            } catch GevunError.notFound {
+                // Deleted on another device: stop keeping it.
+                guard self.api === api, let namespace = downloadNamespace else { return }
+                offlinePlaylistIDs.remove(id)
+                UserDefaults.standard.set(
+                    Array(offlinePlaylistIDs), forKey: PreferenceKey.offlinePlaylists(namespace))
+                Task { await ServerCache.shared.remove(name: "playlist-" + id, namespace: namespace) }
+            } catch {
+                continue
+            }
         }
     }
 

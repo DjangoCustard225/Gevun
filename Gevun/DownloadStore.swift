@@ -6,14 +6,14 @@ import Observation
 @MainActor
 @Observable
 final class DownloadStore {
-    private(set) var library = DownloadLibrary() {
-        didSet {
-            let keys = Set(library.copies.map(\.key))
-            if keys != savedKeys { savedKeys = keys }
-            sortedCopies = [:]
-            sortedAlbums = [:]
-        }
+    /// The index as saved to `library.json`. Views observe `jobs`, `savedCopies` and `savedAlbums`
+    /// instead, so a transfer changing state doesn't redraw or re-sort pages that only list saved songs.
+    @ObservationIgnored private var library = DownloadLibrary() {
+        didSet { publish() }
     }
+    private(set) var jobs: [DownloadJob] = []
+    private(set) var savedCopies: [OfflineSong] = []
+    private(set) var savedAlbums: [OfflineAlbum] = []
     private(set) var savedKeys: Set<DownloadKey> = []
     private(set) var progress: [UUID: Double] = [:]
     private(set) var connected = false
@@ -24,7 +24,7 @@ final class DownloadStore {
             guard wifiOnly != oldValue else { return }
             UserDefaults.standard.set(wifiOnly, forKey: PreferenceKey.downloadsWiFiOnly)
             // Each request captures the cellular policy. Recreate unfinished requests when it changes.
-            for id in Array(active.keys) { restart(id) }
+            restart(Array(active.keys))
             pump()
         }
     }
@@ -36,7 +36,11 @@ final class DownloadStore {
     @ObservationIgnored private var active: [UUID: URLSessionDownloadTask] = [:]
     @ObservationIgnored private var validations: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var metadataTask: Task<Void, Never>?
+    /// The index as last saved, restored if a later save fails.
     @ObservationIgnored private var committedLibrary = DownloadLibrary()
+    @ObservationIgnored private var writer: Task<Void, Never>?
+    @ObservationIgnored private var unsaved = false
+    @ObservationIgnored private var afterSave: [() -> Void] = []
     @ObservationIgnored private var reconciling = true
     @ObservationIgnored private var configurationRevision = UUID()
     @ObservationIgnored private var backgroundEventsFinished = false
@@ -44,6 +48,10 @@ final class DownloadStore {
     /// Sorted lists per server, kept until the library changes, so pages don't re-sort on every redraw.
     @ObservationIgnored private var sortedCopies: [String: [OfflineSong]] = [:]
     @ObservationIgnored private var sortedAlbums: [String: [Album]] = [:]
+    /// Saved songs by key, rebuilt after the library changes, since playback looks them up often.
+    @ObservationIgnored private var copyIndex: [DownloadKey: OfflineSong]?
+    /// Songs whose cover, album and lyrics were already fetched (or tried) while this connection lasted.
+    @ObservationIgnored private var metadataChecked: Set<DownloadKey> = []
 
     static let sessionIdentifier = "app.gevun.music.downloads"
 
@@ -64,13 +72,15 @@ final class DownloadStore {
             if FileManager.default.fileExists(atPath: index.path) {
                 library = try JSONDecoder().decode(DownloadLibrary.self, from: Data(contentsOf: index))
             }
-            library.copies.removeAll {
-                !FileManager.default.fileExists(atPath: root.appendingPathComponent($0.filename).path)
-            }
+            // One look at the folder rather than one file check per saved song.
+            let present = Set(try FileManager.default.contentsOfDirectory(atPath: root.path))
+            library.copies.removeAll { !present.contains($0.filename) }
         } catch {
             storageError = "Couldn't open download storage. \(error.localizedDescription)"
         }
         committedLibrary = library
+        // Property observers don't run during init.
+        publish()
         delegate.owner = self
         let config = URLSessionConfiguration.background(withIdentifier: Self.sessionIdentifier)
         config.sessionSendsLaunchEvents = true
@@ -84,6 +94,9 @@ final class DownloadStore {
         monitor.pathUpdateHandler = { [weak self] path in
             Task { @MainActor in
                 guard let self else { return }
+                let reconnected = !self.connected && path.status == .satisfied
+                // Anything that failed while the connection was poor gets one more try.
+                if reconnected { self.metadataChecked = [] }
                 self.connected = path.status == .satisfied
                 self.onWiFi = path.usesInterfaceType(.wifi) || path.usesInterfaceType(.wiredEthernet)
                 if !self.canTransfer { self.metadataTask?.cancel() }
@@ -107,13 +120,12 @@ final class DownloadStore {
         configurationRevision = revision
         let previous = self.instances
         self.instances = Dictionary(uniqueKeysWithValues: instances.map { (DownloadKey.namespace(for: $0), $0) })
-        for id in Array(active.keys) {
-            if let namespace = library.jobs.first(where: { $0.id == id })?.key.namespace,
-                let old = previous[namespace], let updated = self.instances[namespace], old.password != updated.password
-            {
-                restart(id)
-            }
-        }
+        // Transfers signed with a changed password start again with the new one.
+        let changed = Set(
+            previous.compactMap { namespace, old in
+                self.instances[namespace].map { $0.password != old.password } == true ? namespace : nil
+            })
+        restart(library.jobs.filter { active[$0.id] != nil && changed.contains($0.key.namespace) }.map(\.id))
         session.getAllTasks { [weak self] tasks in
             Task { @MainActor in
                 guard let self, self.configurationRevision == revision else { return }
@@ -122,22 +134,28 @@ final class DownloadStore {
                     .subtracting(live.keys)
                 for namespace in removed { self.removeNamespace(namespace) }
                 self.active = [:]
+                let ids = Set(self.library.jobs.map(\.id))
                 for task in tasks {
                     guard let download = task as? URLSessionDownloadTask,
                         let text = task.taskDescription, let id = UUID(uuidString: text),
-                        self.library.jobs.contains(where: { $0.id == id }), self.validations[id] == nil
+                        ids.contains(id), self.validations[id] == nil
                     else { task.cancel(); continue }
                     self.active[id] = download
                 }
-                for index in self.library.jobs.indices {
-                    let job = self.library.jobs[index]
-                    if self.validations[job.id] != nil { continue }
-                    if let file = self.stagedFile(job.id) {
-                        self.validate(job.id, file: file)
+                // Changes are made to a copy and applied once, rather than once per job.
+                let staged = self.stagedFiles()
+                var jobs = self.library.jobs
+                var finished: [(id: UUID, file: URL)] = []
+                for index in jobs.indices where self.validations[jobs[index].id] == nil {
+                    let job = jobs[index]
+                    if let file = staged[job.id] {
+                        finished.append((job.id, file))
                     } else if self.active[job.id] == nil && job.state != .failed {
-                        self.library.jobs[index].state = .queued
+                        jobs[index].state = .queued
                     }
                 }
+                self.library.jobs = jobs
+                for (id, file) in finished { self.validate(id, file: file) }
                 self.reconciling = false
                 self.persist()
                 self.pruneUnreferencedFiles()
@@ -150,8 +168,8 @@ final class DownloadStore {
 
     /// Saved songs for one server, by title.
     func copies(namespace: String) -> [OfflineSong] {
-        // Reading `library` first keeps views observing it even when the sorted copy is reused.
-        let copies = library.copies
+        // Reading `savedCopies` first keeps views observing it even when the sorted copy is reused.
+        let copies = savedCopies
         if let sorted = sortedCopies[namespace] { return sorted }
         let sorted = copies.filter { $0.key.namespace == namespace }
             .sorted { $0.song.title.localizedStandardCompare($1.song.title) == .orderedAscending }
@@ -161,7 +179,7 @@ final class DownloadStore {
 
     /// Albums with at least one saved song for one server, by name.
     func downloadedAlbums(namespace: String) -> [Album] {
-        let library = library
+        _ = (savedCopies, savedAlbums)
         if let sorted = sortedAlbums[namespace] { return sorted }
         let albums = library.downloadedAlbums(namespace: namespace)
         sortedAlbums[namespace] = albums
@@ -170,28 +188,38 @@ final class DownloadStore {
 
     func localURL(songID: String, instance: Instance) -> URL? {
         let key = DownloadKey(namespace: DownloadKey.namespace(for: instance), songID: songID)
-        guard let copy = library.copies.first(where: { $0.key == key }) else { return nil }
+        let index = copyIndex ?? Dictionary(savedCopies.map { ($0.key, $0) }, uniquingKeysWith: { _, last in last })
+        copyIndex = index
+        guard let copy = index[key] else { return nil }
         let url = root.appendingPathComponent(copy.filename)
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
-    func exportSource(for copy: OfflineSong) -> DownloadExportSource {
-        let instance = instances[copy.key.namespace]
-        let album = copy.song.albumId.flatMap { savedAlbum($0, namespace: copy.key.namespace) }
-        let artwork = instance.flatMap { instance in
-            (copy.song.coverArt ?? album?.coverArt).map { artworkURL($0, instance: instance) }
+    /// Where each song's audio, album, cover and lyrics are saved, for exporting. Albums are looked up
+    /// once for the whole list rather than once per song.
+    func exportSources(for copies: [OfflineSong]) -> [DownloadExportSource] {
+        var albums: [String: Album] = [:]
+        for saved in library.albums { albums["\(saved.namespace)/\(saved.album.id)"] = saved.album }
+        return copies.map { copy in
+            let album = copy.song.albumId.flatMap { albums["\(copy.key.namespace)/\($0)"] }
+            let artwork = instances[copy.key.namespace].flatMap { instance in
+                (copy.song.coverArt ?? album?.coverArt).map { artworkURL($0, instance: instance) }
+            }
+            return DownloadExportSource(
+                copy: copy, url: root.appendingPathComponent(copy.filename), album: album,
+                artworkURL: artwork, lyricsURL: lyricsURL(copy.key))
         }
-        return DownloadExportSource(
-            copy: copy, url: root.appendingPathComponent(copy.filename), album: album,
-            artworkURL: artwork, lyricsURL: lyricsURL(copy.key), instance: connected ? instance : nil)
     }
 
+    /// The server a saved song came from, if it's still signed in.
+    func instance(namespace: String) -> Instance? { instances[namespace] }
+
     func savedAlbum(_ id: String, namespace: String) -> Album? {
-        library.albums.first { $0.namespace == namespace && $0.album.id == id }?.album
+        savedAlbums.first { $0.namespace == namespace && $0.album.id == id }?.album
     }
 
     func savedSongs(albumID: String, namespace: String) -> [Song] {
-        library.copies.lazy.filter { $0.key.namespace == namespace && $0.song.albumId == albumID }.map(\.song).sorted {
+        savedCopies.lazy.filter { $0.key.namespace == namespace && $0.song.albumId == albumID }.map(\.song).sorted {
             ($0.discNumber ?? 1, $0.track ?? 0, $0.title) < ($1.discNumber ?? 1, $1.track ?? 0, $1.title)
         }
     }
@@ -205,7 +233,7 @@ final class DownloadStore {
         var updated = library
         updated.preferences[namespace] = quality
         if let album { updated.remember(album, namespace: namespace) }
-        for song in songs { updated.enqueue(song, namespace: namespace, quality: quality) }
+        updated.enqueue(songs, namespace: namespace, quality: quality)
         library = updated
         persist()
         pump()
@@ -217,20 +245,20 @@ final class DownloadStore {
         active.removeValue(forKey: id)?.cancel()
         validations.removeValue(forKey: id)?.cancel()
         progress[id] = nil
-        if let file = stagedFile(id) { try? FileManager.default.removeItem(at: file) }
+        if let file = stagedFiles()[id] { try? FileManager.default.removeItem(at: file) }
         persist()
         pump()
         finishBackgroundEventsIfReady()
     }
 
     func retry(_ id: UUID) {
-        restart(id)
+        restart([id])
         pump()
     }
 
     private func resumeWaiting() {
         guard canTransfer else { return }
-        for id in library.jobs.filter({ $0.state == .waiting }).map(\.id) { restart(id) }
+        restart(library.jobs.filter { $0.state == .waiting }.map(\.id))
     }
 
     func networkInterrupted(_ id: UUID) {
@@ -243,24 +271,36 @@ final class DownloadStore {
         pump()
     }
 
-    private func restart(_ id: UUID) {
-        guard let old = library.jobs.first(where: { $0.id == id }), validations[id] == nil else { return }
-        library.jobs.removeAll { $0.id == id }
-        active.removeValue(forKey: id)?.cancel()
-        progress[id] = nil
-        library.jobs.append(DownloadJob(key: old.key, song: old.song, quality: old.quality))
+    /// Starts jobs again from the beginning, at the back of the queue. Jobs being checked are left alone.
+    private func restart(_ ids: [UUID]) {
+        let ids = Set(ids.filter { validations[$0] == nil })
+        guard !ids.isEmpty else { return }
+        var restarted: [DownloadJob] = []
+        var jobs = library.jobs
+        jobs.removeAll { job in
+            guard ids.contains(job.id) else { return false }
+            restarted.append(DownloadJob(key: job.key, song: job.song, quality: job.quality))
+            return true
+        }
+        guard !restarted.isEmpty else { return }
+        for id in ids {
+            active.removeValue(forKey: id)?.cancel()
+            progress[id] = nil
+        }
+        library.jobs = jobs + restarted
         persist()
     }
 
     func remove(_ key: DownloadKey) {
         for job in library.jobs.filter({ $0.key == key }) { cancel(job.id) }
-        let removed = library.copies.filter { $0.key == key }
+        let files = library.copies.filter { $0.key == key }.map { root.appendingPathComponent($0.filename) }
         library.copies.removeAll { $0.key == key }
-        persist()
-        guard storageError == nil else { return }
-        for copy in removed { try? FileManager.default.removeItem(at: root.appendingPathComponent(copy.filename)) }
-        try? FileManager.default.removeItem(at: lyricsURL(key))
-        pruneArtwork(namespace: key.namespace)
+        let lyrics = lyricsURL(key)
+        // The files go once the index no longer points at them.
+        persist { [weak self] in
+            for file in files + [lyrics] { try? FileManager.default.removeItem(at: file) }
+            self?.pruneArtwork(namespace: key.namespace)
+        }
     }
 
     func removeNamespace(_ namespace: String) {
@@ -277,14 +317,14 @@ final class DownloadStore {
             validations.removeValue(forKey: id)?.cancel()
             progress[id] = nil
         }
-        persist()
-        guard storageError == nil else { return }
-        let files = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
-        for file in files {
-            let name = file.lastPathComponent
-            let jobID = name.split(separator: ".").first.flatMap { UUID(uuidString: String($0)) }
-            if filenames.contains(name) || name.hasPrefix(namespace + "-") || jobID.map(ids.contains) == true {
-                try? FileManager.default.removeItem(at: file)
+        let root = root
+        persist {
+            for name in (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? [] {
+                if filenames.contains(name) || name.hasPrefix(namespace + "-")
+                    || Self.jobID(fromFilename: name).map(ids.contains) == true
+                {
+                    try? FileManager.default.removeItem(at: root.appendingPathComponent(name))
+                }
             }
         }
         pump()
@@ -307,7 +347,6 @@ final class DownloadStore {
                 task.taskDescription = job.id.uuidString
                 library.jobs[index].state = .transferring
                 persist()
-                guard storageError == nil else { task.cancel(); return }
                 active[job.id] = task
                 task.resume()
             } catch { fail(job.id, message: friendlyError(error)) }
@@ -337,14 +376,12 @@ final class DownloadStore {
                 let filename = "\(id.uuidString).\(validated.extensionName)"
                 let destination = self.root.appendingPathComponent(filename)
                 try FileManager.default.moveItem(at: validated.file, to: destination)
-                let previousLibrary = self.library
-                let previous = self.library.complete(id, filename: filename, bytes: validated.bytes)
-                self.persist()
-                if self.storageError != nil {
-                    self.library = previousLibrary
-                    try? FileManager.default.moveItem(at: destination, to: file)
-                } else if let previous {
-                    try? FileManager.default.removeItem(at: self.root.appendingPathComponent(previous.filename))
+                // If saving fails, the job is restored and this file is found again as a finished download.
+                if let previous = self.library.complete(id, filename: filename, bytes: validated.bytes) {
+                    let replaced = self.root.appendingPathComponent(previous.filename)
+                    self.persist { try? FileManager.default.removeItem(at: replaced) }
+                } else {
+                    self.persist()
                 }
             } catch {
                 if !Task.isCancelled { self?.fail(id, message: friendlyError(error)) }
@@ -364,7 +401,7 @@ final class DownloadStore {
         library.jobs[index].state = .failed
         library.jobs[index].error = message
         progress[id] = nil
-        if let file = stagedFile(id) { try? FileManager.default.removeItem(at: file) }
+        if let file = stagedFiles()[id] { try? FileManager.default.removeItem(at: file) }
         persist()
         pump()
     }
@@ -380,14 +417,59 @@ final class DownloadStore {
         if abs((progress[id] ?? -1) - value) >= 0.01 { progress[id] = value }
     }
 
-    private func persist() {
+    /// Mirrors the index into the observed lists, replacing only the ones that changed. Unchanged
+    /// arrays still share storage with the index, so the check is cheap.
+    private func publish() {
+        if !library.jobs.sharesStorage(with: jobs) { jobs = library.jobs }
+        if !library.copies.sharesStorage(with: savedCopies) {
+            savedCopies = library.copies
+            let keys = Set(savedCopies.map(\.key))
+            if keys != savedKeys { savedKeys = keys }
+            sortedCopies = [:]
+            sortedAlbums = [:]
+            copyIndex = nil
+        }
+        if !library.albums.sharesStorage(with: savedAlbums) {
+            savedAlbums = library.albums
+            sortedAlbums = [:]
+        }
+    }
+
+    /// Saves the index off the main thread, so a large library never costs a frame. Changes made while
+    /// a save is running are written together once it finishes. `then` runs only after a save that
+    /// includes this change succeeds, so files the saved index still points at are never deleted early.
+    /// If saving fails, the index goes back to the last saved version until storage is retried.
+    private func persist(then action: (() -> Void)? = nil) {
         guard storageError == nil else { return }
-        do {
-            try JSONEncoder().encode(library).write(to: root.appendingPathComponent("library.json"), options: .atomic)
-            committedLibrary = library
-        } catch {
-            library = committedLibrary
-            storageError = "Couldn't save download storage. \(friendlyDownloadError(error))"
+        unsaved = true
+        if let action { afterSave.append(action) }
+        guard writer == nil else { return }
+        let url = root.appendingPathComponent("library.json")
+        writer = Task { [weak self] in
+            // Finishes the save even if the app is leaving the foreground.
+            let background = BackgroundActivity(name: "Save downloads")
+            defer { background.end() }
+            while let self, self.unsaved, self.storageError == nil {
+                self.unsaved = false
+                let snapshot = self.library
+                let actions = self.afterSave
+                self.afterSave = []
+                let failure = await Task.detached(priority: .utility) { () -> (any Error)? in
+                    do {
+                        try JSONEncoder().encode(snapshot).write(to: url, options: .atomic)
+                        return nil
+                    } catch { return error }
+                }.value
+                if let failure {
+                    self.afterSave = []
+                    self.library = self.committedLibrary
+                    self.storageError = "Couldn't save download storage. \(friendlyDownloadError(failure))"
+                } else {
+                    self.committedLibrary = snapshot
+                    for action in actions { action() }
+                }
+            }
+            self?.writer = nil
         }
     }
 
@@ -404,14 +486,22 @@ final class DownloadStore {
         } catch { storageError = "Couldn't open download storage. \(friendlyDownloadError(error))" }
     }
 
-    private func stagedFile(_ id: UUID) -> URL? {
-        let files = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
-        // Also recover a validated file moved just before a process exit interrupted the index commit.
-        return files.first {
-            file in
-            file.lastPathComponent.hasPrefix(id.uuidString + ".")
-                && !library.copies.contains(where: { $0.filename == file.lastPathComponent })
+    /// Downloaded audio not yet in the index, by job, from one look at the folder. This also finds a
+    /// checked file moved into place just before the app quit or a save failed.
+    private func stagedFiles() -> [UUID: URL] {
+        let saved = Set(library.copies.map(\.filename))
+        var staged: [UUID: URL] = [:]
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? [] where !saved.contains(name)
+        {
+            if let id = Self.jobID(fromFilename: name) { staged[id] = root.appendingPathComponent(name) }
         }
+        return staged
+    }
+
+    /// The job a file in the downloads folder belongs to, from names like `<job id>.staged.part`.
+    private static func jobID(fromFilename name: String) -> UUID? {
+        guard let dot = name.firstIndex(of: ".") else { return nil }
+        return UUID(uuidString: String(name[..<dot]))
     }
 
     func finishedBackgroundEvents() {
@@ -422,17 +512,17 @@ final class DownloadStore {
     private func pruneUnreferencedFiles() {
         guard storageError == nil else { return }
         let saved = Set(library.copies.map(\.filename))
-        let jobs = library.jobs.map { $0.id.uuidString + "." }
+        let jobs = Set(library.jobs.map(\.id))
         let namespaces = instances.keys.map { $0 + "-" }
-        let files = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
-        for file in files {
-            let name = file.lastPathComponent
-            if name == "library.json" || saved.contains(name) || jobs.contains(where: { name.hasPrefix($0) })
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? [] {
+            // Hidden names include the temporary file of an index save that may be running right now.
+            if name.hasPrefix(".") || name == "library.json" || saved.contains(name)
+                || Self.jobID(fromFilename: name).map(jobs.contains) == true
                 || namespaces.contains(where: { name.hasPrefix($0) })
             {
                 continue
             }
-            try? FileManager.default.removeItem(at: file)
+            try? FileManager.default.removeItem(at: root.appendingPathComponent(name))
         }
     }
 
@@ -469,7 +559,8 @@ final class DownloadStore {
 
     private func cacheMetadata() {
         guard metadataTask == nil, canTransfer else { return }
-        let copies = library.copies
+        let copies = library.copies.filter { !metadataChecked.contains($0.key) }
+        guard !copies.isEmpty else { return }
         let cachedKeys = Set(copies.map(\.key))
         metadataTask = Task { [weak self] in
             defer {
@@ -477,7 +568,7 @@ final class DownloadStore {
                 if let self, self.canTransfer,
                     Task.isCancelled
                         || self.library.copies.contains(where: { current in
-                            !cachedKeys.contains(current.key)
+                            !cachedKeys.contains(current.key) && !self.metadataChecked.contains(current.key)
                         })
                 {
                     self.cacheMetadata()
@@ -506,18 +597,23 @@ final class DownloadStore {
                         let data = try? await api.artwork(artID, size: 1200),
                         self.savedKeys.contains(key)
                     {
-                        try? data.write(to: url, options: .atomic)
+                        await Self.write(data, to: url)
                     }
                 }
                 let lyricsURL = self.lyricsURL(key)
                 if !FileManager.default.fileExists(atPath: lyricsURL.path),
                     let lyrics = try? await api.lyrics(for: copy.song),
-                    self.savedKeys.contains(key)
+                    self.savedKeys.contains(key), let data = try? JSONEncoder().encode(lyrics)
                 {
-                    try? JSONEncoder().encode(lyrics).write(to: lyricsURL, options: .atomic)
+                    await Self.write(data, to: lyricsURL)
                 }
+                if !Task.isCancelled, self.canTransfer { self.metadataChecked.insert(key) }
             }
         }
+    }
+
+    private static func write(_ data: Data, to url: URL) async {
+        await Task.detached(priority: .utility) { try? data.write(to: url, options: .atomic) }.value
     }
 
     private func pruneArtwork(namespace: String) {
@@ -534,5 +630,14 @@ final class DownloadStore {
                 try? FileManager.default.removeItem(at: file)
             }
         }
+    }
+}
+
+extension Array {
+    /// Whether both arrays use the same storage, which means neither changed since one was copied
+    /// from the other. Unlike `==`, this takes constant time.
+    func sharesStorage(with other: Self) -> Bool {
+        count == other.count
+            && withUnsafeBufferPointer { lhs in other.withUnsafeBufferPointer { $0.baseAddress == lhs.baseAddress } }
     }
 }

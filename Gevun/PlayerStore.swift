@@ -4,14 +4,24 @@ import SwiftUI
 import GevunCore
 
 /// Library, queue and accessory views observe controls without observing the playback clock.
+/// Views only redraw for the properties they read: song rows read `currentID`, so play, pause and
+/// buffering changes redraw the playing row alone.
 @MainActor
-final class PlaybackInterfaceState: ObservableObject {
-    @Published fileprivate(set) var queue = PlaybackQueue()
+@Observable
+final class PlaybackInterfaceState {
+    fileprivate(set) var queue = PlaybackQueue()
+    /// The playing song's ID, changed only when a different song starts.
+    private(set) var currentID: String?
     var current: Song? { queue.current }
-    @Published fileprivate(set) var expanded = false
-    @Published fileprivate(set) var isPlaying = false
-    @Published fileprivate(set) var buffering = false
-    @Published fileprivate(set) var error: String?
+    fileprivate(set) var expanded = false
+    fileprivate(set) var isPlaying = false
+    fileprivate(set) var buffering = false
+    fileprivate(set) var error: String?
+
+    fileprivate func update(queue: PlaybackQueue) {
+        self.queue = queue
+        if currentID != queue.current?.id { currentID = queue.current?.id }
+    }
 }
 
 @MainActor
@@ -21,7 +31,7 @@ final class PlayerStore: ObservableObject {
     private(set) var interactionRevision = 0
     @Published private(set) var queue = PlaybackQueue() {
         didSet {
-            interface.queue = queue
+            interface.update(queue: queue)
             listening.changed()
         }
     }
@@ -174,16 +184,43 @@ final class PlayerStore: ObservableObject {
     }
 
     func configure(api: NavidromeAPI?) { self.api = api; listening.configure(api) }
+    /// Plays `songs` from `index`. That exact song is tried even offline, since it was chosen.
     func play(_ songs: [Song], at index: Int = 0, shuffle: Bool = false) {
+        play(songs, at: index, shuffle: shuffle, skippingUnavailable: false)
+    }
+
+    /// Starts `songs` from the top, or from a random track when shuffling. Offline, it starts at the
+    /// first song that's downloaded.
+    func start(_ songs: [Song], shuffle: Bool = false) {
+        let index = shuffle && !songs.isEmpty ? Int.random(in: songs.indices) : 0
+        play(songs, at: index, shuffle: shuffle, skippingUnavailable: true)
+    }
+
+    private func play(_ songs: [Song], at index: Int, shuffle: Bool, skippingUnavailable skip: Bool) {
         interacted()
         guard !songs.isEmpty else { return }
-        queue.replace(songs, startingAt: index, shuffle: shuffle)
+        var updated = queue
+        updated.replace(songs, startingAt: index, shuffle: shuffle)
+        queue = skip ? skippingUnavailable(updated) : updated
         loadCurrent()
     }
 
-    /// Starts `songs` from the top, or from a random track when shuffling.
-    func start(_ songs: [Song], shuffle: Bool = false) {
-        play(songs, at: shuffle && !songs.isEmpty ? Int.random(in: songs.indices) : 0, shuffle: shuffle)
+    /// Offline, steps past songs that aren't downloaded, so a list keeps playing what's on the device.
+    /// Online, or when nothing further is downloaded, the queue is returned unchanged.
+    private func skippingUnavailable(_ queue: PlaybackQueue, backward: Bool = false) -> PlaybackQueue {
+        guard !downloads.connected, let api else { return queue }
+        var candidate = queue
+        for _ in candidate.songs.indices {
+            guard let song = candidate.current else { break }
+            if downloads.localURL(songID: song.id, instance: api.instance) != nil { return candidate }
+            if backward {
+                guard candidate.index > 0 else { break }
+                candidate.previous()
+            } else {
+                guard candidate.advance() else { break }
+            }
+        }
+        return queue
     }
 
     /// Queues several songs in order, right after the current one or at the end.
@@ -236,7 +273,7 @@ final class PlayerStore: ObservableObject {
             return
         }
         if error != nil {
-            loadCurrent()
+            retry()
             return
         }
         do {
@@ -249,7 +286,8 @@ final class PlayerStore: ObservableObject {
         } catch { fail("Audio playback could not start. Try again.") }
     }
 
-    func retry() { loadCurrent() }
+    /// Tries the current song again from where it stopped.
+    func retry() { loadCurrent(startAt: atEnd ? 0 : elapsed) }
     func seek(_ seconds: Double) {
         interacted()
         guard let item = player.currentItem, item.status == .readyToPlay else { return }
@@ -285,7 +323,9 @@ final class PlayerStore: ObservableObject {
         if elapsed > 3 {
             seek(0)
         } else if queue.index > 0 {
-            queue.previous()
+            var updated = queue
+            updated.previous()
+            queue = skippingUnavailable(updated, backward: true)
             loadCurrent()
         } else {
             seek(0)
@@ -294,13 +334,42 @@ final class PlayerStore: ObservableObject {
 
     func next(automatic: Bool = false) {
         interacted()
-        if queue.advance(automatic: automatic) {
+        if automatic && queue.repeatMode == .one && replayCurrent() { return }
+        var updated = queue
+        if updated.advance(automatic: automatic) {
+            queue = skippingUnavailable(updated)
             loadCurrent()
         } else if automatic {
             pause()
             atEnd = true
             tick()
         }
+    }
+
+    /// Starts the loaded song again without reopening it, so Repeat One loops with no gap.
+    private func replayCurrent() -> Bool {
+        guard let item = player.currentItem, item.status == .readyToPlay, canSeek, error == nil else { return false }
+        scrobbled = false
+        timeline.reset(duration: duration)
+        publishTimeline()
+        seek(0)
+        wantsPlayback = true
+        player.play()
+        return true
+    }
+
+    /// Takes a song that isn't playing out of the queue.
+    func removeFromQueue(at index: Int) {
+        interacted()
+        queue.remove(at: index)
+        clearPreload()
+    }
+
+    /// Empties everything after the playing song.
+    func clearUpcoming() {
+        interacted()
+        queue.clearUpcoming()
+        clearPreload()
     }
 
     func cycleRepeat() {
@@ -635,5 +704,7 @@ final class PlayerStore: ObservableObject {
         notifications.forEach { NotificationCenter.default.removeObserver($0) }
         artworkTask?.cancel()
         assetTimingTask?.cancel()
+        preloadTask?.cancel()
+        recoveryTask?.cancel()
     }
 }

@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct PlayerBackdrop: View {
-    @EnvironmentObject private var appearance: ArtworkAppearance
+    @Environment(ArtworkAppearance.self) private var appearance
     @Environment(\.appTheme) private var theme
 
     var body: some View {

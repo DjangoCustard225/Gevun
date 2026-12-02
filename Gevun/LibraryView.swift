@@ -84,7 +84,8 @@ struct LibraryHomeView: View {
         .task(id: "\(store.sessionID):\(store.downloads.connected):\(showsRecent)") {
             if showsRecent { await store.loadRecentAlbums() }
         }
-        .listeningLinkPresentation()
+        .refreshable { if showsRecent { await store.loadRecentAlbums(force: true) } }
+        .sharePresentation()
     }
 
     @ViewBuilder private func destination(_ section: LibrarySection) -> some View {
@@ -205,13 +206,15 @@ struct LibraryView: View {
             }
         }
         .pageBackground()
+        // Also runs when the connection comes back, so a list that failed offline loads by itself.
         .task(
             id:
-                "\(category.rawValue):\(category == .albums ? store.albumOrder.rawValue : ""):\(store.sessionID)"
+                "\(category.rawValue):\(category == .albums ? store.albumOrder.rawValue : ""):\(store.sessionID):\(store.downloads.connected)"
         ) {
             await store.ensureLibrary(category)
         }
-        .listeningLinkPresentation()
+        .refreshable { await store.loadLibrary(category) }
+        .sharePresentation()
     }
 
     @ViewBuilder private var content: some View {

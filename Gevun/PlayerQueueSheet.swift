@@ -3,6 +3,8 @@ import GevunCore
 
 struct PlayerQueueSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppStore.self) private var store
+    @Environment(PlaybackInterfaceState.self) private var interface
     var body: some View {
         NavigationStack {
             PlayerQueueView(onSelect: { dismiss() })
@@ -13,10 +15,18 @@ struct PlayerQueueSheet: View {
                 }
                 .scrollEdgeEffectStyle(.soft, for: .vertical)
                 .navigationTitle("Queue").navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { dismiss() } } }
+                .toolbar {
+                    if interface.queue.index + 1 < interface.queue.songs.count {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button("Clear") { store.player.clearUpcoming() }
+                                .accessibilityLabel("Clear up next")
+                        }
+                    }
+                    ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { dismiss() } }
+                }
         }
         .newPlaylistPrompt()
-        .listeningLinkPresentation()
+        .sharePresentation()
         .downloadPresentation(fromPlayer: true)
     }
 }
@@ -24,18 +34,28 @@ struct PlayerQueueSheet: View {
 private struct PlayerQueueView: View {
     @Environment(\.appTheme) private var theme
     @Environment(AppStore.self) private var store
-    @EnvironmentObject private var interface: PlaybackInterfaceState
+    @Environment(PlaybackInterfaceState.self) private var interface
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     private var player: PlayerStore { store.player }
     let onSelect: () -> Void
     private var upNext: Int { max(0, interface.queue.songs.count - interface.queue.index - 1) }
+    /// Sideways, the playing song sits beside the list instead of at its top.
+    private var sideways: Bool { verticalSizeClass == .compact }
     var body: some View {
+        HStack(spacing: 0) {
+            if sideways { NowPlayingSummary().frame(width: 260) }
+            list
+        }
+    }
+
+    private var list: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if upNext > 0 {
                     Text("\(upNext.counted("track")) up next")
                         .font(.caption).foregroundStyle(theme.secondary).padding(.bottom, 4)
                 }
-                if let song = interface.current {
+                if !sideways, let song = interface.current {
                     HStack(spacing: 10) {
                         ArtworkView(id: song.coverArt, size: 192).frame(width: 60, height: 60)
                         VStack(alignment: .leading, spacing: 3) {
@@ -53,7 +73,7 @@ private struct PlayerQueueView: View {
                         id: \.offset
                     ) { index, song in
                         VStack(spacing: 0) {
-                            SongRow(song: song) {
+                            SongRow(song: song, remove: ("Remove from Queue", { player.removeFromQueue(at: index) })) {
                                 player.select(index)
                                 onSelect()
                             }
@@ -71,6 +91,7 @@ private struct PlayerQueueView: View {
                     .frame(maxWidth: .infinity).padding(.vertical, 32).accessibilityElement(children: .combine)
                 }
             }.padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 12)
+                .frame(maxWidth: 720).frame(maxWidth: .infinity)
         }.scrollEdgeEffectStyle(.soft, for: .all)
     }
 }

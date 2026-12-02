@@ -39,18 +39,17 @@ struct PlaylistDetailView: View {
 
     var body: some View {
         ArtworkPage(coverArt: shown.coverArt) {
-            VStack(spacing: 24) {
-                heading
-                PlayButton(kind: "playlist", songs: songs)
-                if let message { ErrorState(message: message) { Task { await load() } } }
-                if loading && detail == nil {
-                    ProgressView().accessibilityLabel("Loading playlist")
-                        .frame(maxWidth: .infinity).padding(.vertical, 24)
-                } else if detail != nil && songs.isEmpty {
-                    emptyPlaylist
-                }
-                if !songs.isEmpty { trackList }
+            heading
+            PlayButton(kind: "playlist", songs: songs)
+        } content: {
+            if let message { ErrorState(message: message) { Task { await load() } } }
+            if loading && detail == nil {
+                ProgressView().accessibilityLabel("Loading playlist")
+                    .frame(maxWidth: .infinity).padding(.vertical, 24)
+            } else if detail != nil && songs.isEmpty {
+                emptyPlaylist
             }
+            if !songs.isEmpty { trackList }
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) { actions }
@@ -67,7 +66,7 @@ struct PlaylistDetailView: View {
             Task { await store.renamePlaylist(playlist, to: name) }
         }
         .playlistDeleteConfirmation($deleting) { dismiss() }
-        .listeningLinkPresentation()
+        .sharePresentation()
     }
 
     private var heading: some View {
@@ -103,7 +102,7 @@ struct PlaylistDetailView: View {
     private var actions: some View {
         Menu {
             Section {
-                Button("Play", systemImage: "play.fill") { player.play(songs) }
+                Button("Play", systemImage: "play.fill") { player.start(songs) }
                 Button("Shuffle", systemImage: "shuffle") { player.start(songs, shuffle: true) }
                 QueueActions(songs: songs)
             }.disabled(songs.isEmpty)

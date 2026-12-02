@@ -117,24 +117,18 @@ struct AppTheme {
     }
 }
 
-private struct AppThemeKey: EnvironmentKey {
-    static let defaultValue = AppTheme.fallback
-}
-
 extension EnvironmentValues {
-    var appTheme: AppTheme {
-        get { self[AppThemeKey.self] }
-        set { self[AppThemeKey.self] = newValue }
-    }
+    @Entry var appTheme = AppTheme.fallback
 }
 
 @MainActor
-final class ArtworkAppearance: ObservableObject {
-    @Published private(set) var theme = AppTheme.fallback
-    @Published private(set) var image: UIImage?
-    private var revision = UUID()
-    private weak var appliedAPI: NavidromeAPI?
-    private var appliedCoverArt: String?
+@Observable
+final class ArtworkAppearance {
+    private(set) var theme = AppTheme.fallback
+    private(set) var image: UIImage?
+    @ObservationIgnored private var revision = UUID()
+    @ObservationIgnored private weak var appliedAPI: NavidromeAPI?
+    @ObservationIgnored private var appliedCoverArt: String?
 
     func update(coverArt: String?, api: NavidromeAPI?, cache: ArtworkCache, reduceMotion: Bool) async {
         let request = UUID()

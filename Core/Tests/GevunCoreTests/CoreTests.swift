@@ -446,6 +446,33 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(queue.upcoming?.id, "3")
     }
 
+    func testRemovingFromQueueKeepsThePlayingSong() throws {
+        let songs = try decodeSongs()
+        var queue = PlaybackQueue()
+        queue.replace(songs, startingAt: 1)
+        queue.remove(at: 1)
+        XCTAssertEqual(queue.songs.map(\.id), ["1", "2", "3"], "The playing song can't be removed")
+        queue.remove(at: 0)
+        XCTAssertEqual(queue.songs.map(\.id), ["2", "3"])
+        XCTAssertEqual(queue.current?.id, "2")
+        queue.remove(at: 5)
+        XCTAssertEqual(queue.songs.count, 2)
+        queue.clearUpcoming()
+        XCTAssertEqual(queue.songs.map(\.id), ["2"])
+        XCTAssertEqual(queue.current?.id, "2")
+        XCTAssertNil(queue.upcoming)
+    }
+
+    func testClearingUpcomingWhileShuffledKeepsUnshuffledOrderInStep() throws {
+        let songs = try decodeSongs()
+        var queue = PlaybackQueue()
+        queue.replace(songs, startingAt: 0, shuffle: true)
+        queue.clearUpcoming()
+        queue.toggleShuffle()
+        XCTAssertEqual(queue.songs.map(\.id), ["1"])
+        XCTAssertEqual(queue.current?.id, "1")
+    }
+
     func testScrobbleSendsTheListenTime() async throws {
         let api = try fixtureAPI()
         FixtureProtocol.body = #"{"subsonic-response":{"status":"ok"}}"#

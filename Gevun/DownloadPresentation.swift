@@ -16,12 +16,14 @@ extension View {
 
 private struct DownloadPresentation: ViewModifier {
     @Environment(AppStore.self) private var store
-    @EnvironmentObject private var interface: PlaybackInterfaceState
+    @Environment(PlaybackInterfaceState.self) private var interface
     let fromPlayer: Bool
     func body(content: Content) -> some View {
-        content.sheet(
+        // Read here, not only inside the binding, so this view is sure to update when the player opens or closes.
+        let active = interface.expanded == fromPlayer
+        return content.sheet(
             item: Binding(
-                get: { interface.expanded == fromPlayer ? store.downloadSelection : nil },
+                get: { active ? store.downloadSelection : nil },
                 set: { store.downloadSelection = $0 }
             )
         ) { selection in

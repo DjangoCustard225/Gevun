@@ -6,10 +6,10 @@ struct DownloadedSongRow: View {
     static let dividerInset: CGFloat = 68
     @Environment(\.appTheme) private var theme
     @Environment(AppStore.self) private var store
-    @EnvironmentObject private var interface: PlaybackInterfaceState
+    @Environment(PlaybackInterfaceState.self) private var interface
     let copy: OfflineSong
     let play: () -> Void
-    private var isCurrent: Bool { interface.current?.id == copy.song.id }
+    private var isCurrent: Bool { interface.currentID == copy.song.id }
     private var quality: String {
         copy.quality.format == .original ? copy.song.suffix?.uppercased() ?? "Original" : copy.quality.title
     }

@@ -4,7 +4,7 @@ import GevunCore
 struct MiniPlayer: View {
     @Environment(\.appTheme) private var theme
     @Environment(AppStore.self) private var store
-    @EnvironmentObject private var interface: PlaybackInterfaceState
+    @Environment(PlaybackInterfaceState.self) private var interface
     private var player: PlayerStore { store.player }
     var body: some View {
         if let song = interface.current {

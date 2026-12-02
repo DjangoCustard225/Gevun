@@ -5,9 +5,10 @@ import GevunCore
 struct LyricsView: View {
     @Environment(\.appTheme) private var theme
     @Environment(AppStore.self) private var store
-    @EnvironmentObject private var interface: PlaybackInterfaceState
+    @Environment(PlaybackInterfaceState.self) private var interface
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var versions: [StructuredLyrics] = []
     @State private var selection = 0
     @State private var loading = true
@@ -20,15 +21,21 @@ struct LyricsView: View {
     private let lyricAnchor = UnitPoint(x: 0.5, y: 0.38)
     private var player: PlayerStore { store.player }
     private var lyrics: StructuredLyrics? { versions.indices.contains(selection) ? versions[selection] : nil }
-    private var requestID: String { "\(store.sessionID):\(interface.current?.id ?? "")" }
+    private var requestID: String { "\(store.sessionID):\(interface.currentID ?? "")" }
     private var lyricAnimation: Animation? { reduceMotion ? nil : .smooth(duration: 0.75, extraBounce: 0) }
 
     var body: some View {
         NavigationStack {
-            content
-                .background { LyricsBackdrop() }
-                .navigationTitle("").navigationBarTitleDisplayMode(.inline)
-                .toolbarBackground(.hidden, for: .navigationBar)
+            // Sideways, the song sits beside the lyrics. The lyrics keep their place in the layout, so
+            // turning the phone doesn't reload them.
+            HStack(spacing: 0) {
+                if verticalSizeClass == .compact { NowPlayingSummary().frame(width: 260) }
+                content.frame(maxWidth: 720)
+            }
+            .frame(maxWidth: .infinity)
+            .background { LyricsBackdrop() }
+            .navigationTitle("").navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
         }
         .presentationBackground(.clear)
         .preferredColorScheme(.dark)
@@ -249,7 +256,7 @@ private struct LyricsBackdrop: View {
     @Environment(\.appTheme) private var theme
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @EnvironmentObject private var interface: PlaybackInterfaceState
+    @Environment(PlaybackInterfaceState.self) private var interface
 
     private var moving: Bool { interface.isPlaying && scenePhase == .active && !reduceMotion }
 

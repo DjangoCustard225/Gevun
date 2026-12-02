@@ -117,13 +117,19 @@ public struct DownloadBatchStatus: Sendable {
     public var isComplete: Bool { totalCount > 0 && savedCount == totalCount }
 
     public init(library: DownloadLibrary, songs: [Song], namespace: String, quality: DownloadQuality) {
+        self.init(jobs: library.jobs, copies: library.copies, songs: songs, namespace: namespace, quality: quality)
+    }
+
+    public init(
+        jobs: [DownloadJob], copies: [OfflineSong], songs: [Song], namespace: String, quality: DownloadQuality
+    ) {
         let selectedIDs = Set(songs.map(\.id))
         totalCount = selectedIDs.count
-        jobs = library.jobs.filter {
+        self.jobs = jobs.filter {
             $0.key.namespace == namespace && selectedIDs.contains($0.key.songID)
         }
         let savedIDs = Set(
-            library.copies.filter {
+            copies.filter {
                 $0.key.namespace == namespace && $0.quality == quality && selectedIDs.contains($0.key.songID)
             }.map { $0.key.songID })
         savedCount = savedIDs.count
@@ -157,6 +163,24 @@ public struct DownloadLibrary: Codable, Sendable {
         let job = DownloadJob(key: key, song: song, quality: quality)
         jobs.append(job)
         return job.id
+    }
+
+    /// Queues many songs at once, skipping ones already queued or saved in this quality. Checks each
+    /// song against lookup tables built once, so queueing a large playlist stays quick.
+    @discardableResult public mutating func enqueue(
+        _ songs: [Song], namespace: String, quality: DownloadQuality
+    ) -> [UUID] {
+        var queued = Set(jobs.map(\.key))
+        let saved = Set(copies.filter { $0.quality == quality }.map(\.key))
+        var added: [UUID] = []
+        for song in songs {
+            let key = DownloadKey(namespace: namespace, songID: song.id)
+            guard !saved.contains(key), queued.insert(key).inserted else { continue }
+            let job = DownloadJob(key: key, song: song, quality: quality)
+            jobs.append(job)
+            added.append(job.id)
+        }
+        return added
     }
 
     /// Commit only a validated file. A failed or cancelled job never replaces its old copy.

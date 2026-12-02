@@ -1,13 +1,18 @@
 import Foundation
 import GevunCore
+import Synchronization
 
 final class DownloadDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     weak var owner: DownloadStore?
     let root: URL
+    /// When each transfer last reported progress. The session can call several hundred times a second
+    /// per file, and each report is a hop to the main thread, so they're limited to a few a second.
+    private let reported = Mutex<[UUID: ContinuousClock.Instant]>([:])
     init(root: URL) { self.root = root }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
         guard let id = downloadTask.taskDescription.flatMap(UUID.init(uuidString:)) else { return }
+        reported.withLock { $0[id] = nil }
         do {
             let handle = try FileHandle(forReadingFrom: location)
             defer { try? handle.close() }
@@ -28,7 +33,9 @@ final class DownloadDelegate: NSObject, URLSessionDownloadDelegate, @unchecked S
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        guard let error, let id = task.taskDescription.flatMap(UUID.init(uuidString:)) else { return }
+        guard let id = task.taskDescription.flatMap(UUID.init(uuidString:)) else { return }
+        reported.withLock { $0[id] = nil }
+        guard let error else { return }
         if let network = error as? URLError, [.notConnectedToInternet, .networkConnectionLost].contains(network.code) {
             Task { @MainActor [weak self] in self?.owner?.networkInterrupted(id) }
             return
@@ -42,6 +49,13 @@ final class DownloadDelegate: NSObject, URLSessionDownloadDelegate, @unchecked S
         didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64
     ) {
         guard let id = downloadTask.taskDescription.flatMap(UUID.init(uuidString:)) else { return }
+        let now = ContinuousClock.now
+        let due = reported.withLock { times in
+            if let last = times[id], now - last < .milliseconds(150) { return false }
+            times[id] = now
+            return true
+        }
+        guard due else { return }
         Task { @MainActor [weak self] in
             self?.owner?.updateProgress(id, written: totalBytesWritten, expected: totalBytesExpectedToWrite)
         }

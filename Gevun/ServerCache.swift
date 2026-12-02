@@ -29,6 +29,11 @@ actor ServerCache {
         try? JSONEncoder().encode(value).write(to: url, options: .atomic)
     }
 
+    /// Deletes one saved list.
+    func remove(name: String, namespace: String) {
+        try? FileManager.default.removeItem(at: file(name, namespace: namespace))
+    }
+
     /// Deletes everything saved for a removed server.
     func remove(namespace: String) {
         try? FileManager.default.removeItem(at: root.appendingPathComponent(namespace, isDirectory: true))

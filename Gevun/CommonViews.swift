@@ -30,22 +30,31 @@ struct ScrollPaginationTrigger: View {
     }
 }
 
-/// The round glass play button under an album or playlist heading.
+/// The round glass Play and Shuffle buttons under an album or playlist heading.
 struct PlayButton: View {
     /// "album" or "playlist", for VoiceOver.
     let kind: String
     let songs: [Song]
     @Environment(AppStore.self) private var store
     var body: some View {
-        Button {
-            store.player.play(songs)
-        } label: {
-            Image(systemName: "play.fill").font(.system(size: 24, weight: .semibold))
-                .offset(x: 2).frame(width: 44, height: 44)
-        }.buttonStyle(.glass).controlSize(.large).buttonBorderShape(.circle)
-            .foregroundStyle(.white).disabled(songs.isEmpty)
+        HStack(spacing: 20) {
+            Button {
+                store.player.start(songs)
+            } label: {
+                Image(systemName: "play.fill").font(.system(size: 24, weight: .semibold))
+                    .offset(x: 2).frame(width: 44, height: 44)
+            }
             .accessibilityLabel("Play \(kind)").accessibilityHint("Play songs in \(kind) order")
-            .frame(maxWidth: .infinity)
+            Button {
+                store.player.start(songs, shuffle: true)
+            } label: {
+                Image(systemName: "shuffle").font(.system(size: 20, weight: .semibold)).frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Shuffle \(kind)")
+        }
+        .buttonStyle(.glass).controlSize(.large).buttonBorderShape(.circle)
+        .foregroundStyle(.white).disabled(songs.isEmpty)
+        .frame(maxWidth: .infinity)
     }
 }
 

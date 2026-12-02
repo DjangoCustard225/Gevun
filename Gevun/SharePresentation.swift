@@ -3,41 +3,53 @@ import UIKit
 import Observation
 import GevunCore
 
-/// Menu actions send presentation requests to the screen that remains mounted after the menu closes.
+/// Menu actions send share requests to the screen that stays mounted after the menu closes.
 @MainActor
 @Observable
-final class ListeningLinkPresenter {
-    struct Request: Identifiable {
-        let id = UUID()
-        let ids: [String]
+final class SharePresenter {
+    enum Request: Identifiable {
+        /// A listening link the server creates for songs, albums or playlists.
+        case listeningLink(id: UUID = UUID(), ids: [String])
+        /// Downloaded songs, sent as audio files.
+        case export(id: UUID = UUID(), copies: [OfflineSong])
+
+        var id: UUID {
+            switch self {
+            case .listeningLink(let id, _), .export(let id, _): id
+            }
+        }
     }
     var request: Request?
 }
 
 extension View {
-    func listeningLinkPresentation() -> some View { modifier(ListeningLinkPresentation()) }
+    /// Presents listening links and download exports asked for by menus inside this view.
+    func sharePresentation() -> some View { modifier(SharePresentation()) }
 }
 
-private struct ListeningLinkPresentation: ViewModifier {
+private struct SharePresentation: ViewModifier {
     @Environment(AppStore.self) private var store
-    @State private var actions = ListeningLinkPresenter()
+    @State private var presenter = SharePresenter()
 
     func body(content: Content) -> some View {
         content
-            .environment(actions)
-            .sheet(item: $actions.request) { request in
-                ListeningLinkView(ids: request.ids)
+            .environment(presenter)
+            .sheet(item: $presenter.request) { request in
+                switch request {
+                case .listeningLink(_, let ids): ListeningLinkView(ids: ids)
+                case .export(_, let copies): DownloadExportView(copies: copies)
+                }
             }
-            .onChange(of: store.sessionID) { _, _ in actions.request = nil }
+            .onChange(of: store.sessionID) { _, _ in presenter.request = nil }
     }
 }
 
 struct ServerShareButton: View {
-    @Environment(ListeningLinkPresenter.self) private var actions
+    @Environment(SharePresenter.self) private var presenter
     let ids: [String]
     var body: some View {
         Button("Share listening link", systemImage: "square.and.arrow.up") {
-            actions.request = ListeningLinkPresenter.Request(ids: ids)
+            presenter.request = .listeningLink(ids: ids)
         }.disabled(ids.isEmpty)
     }
 }
@@ -51,9 +63,11 @@ private struct ListeningLinkView: View {
     @State private var attempt = 0
 
     var body: some View {
-        Group {
+        // A ZStack, not a Group: a Group would restart the task below when the share sheet replaces
+        // the progress, and create a second link.
+        ZStack {
             if let url {
-                ListeningLinkSheet(url: url, onComplete: { dismiss() }).ignoresSafeArea()
+                ActivitySheet(items: [url]) { _ in dismiss() }.ignoresSafeArea()
             } else {
                 NavigationStack {
                     VStack(spacing: 16) {
@@ -77,7 +91,10 @@ private struct ListeningLinkView: View {
             }
         }
         .task(id: attempt) {
-            guard let api = store.api else { message = "Connect to your server to create a link."; return }
+            guard let api = store.api else {
+                message = "Connect to your server to create a link."
+                return
+            }
             message = nil
             do {
                 let value = try await api.share(ids)
@@ -90,15 +107,18 @@ private struct ListeningLinkView: View {
     }
 }
 
-private struct ListeningLinkSheet: UIViewControllerRepresentable {
-    let url: URL
-    let onComplete: () -> Void
+/// The system share sheet for `items`. `onComplete` gets the chosen activity, or nil when it was dismissed.
+struct ActivitySheet: UIViewControllerRepresentable {
+    let items: [Any]
+    let onComplete: (UIActivity.ActivityType?) -> Void
+
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        let controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-        controller.completionWithItemsHandler = { _, _, _, _ in
-            Task { @MainActor in onComplete() }
+        let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        controller.completionWithItemsHandler = { activity, completed, _, _ in
+            Task { @MainActor in onComplete(completed ? activity : nil) }
         }
         return controller
     }
+
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }

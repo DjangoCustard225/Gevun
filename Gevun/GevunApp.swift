@@ -10,8 +10,8 @@ struct GevunApp: App {
             RootView()
                 .environment(store)
                 .environmentObject(store.player)
-                .environmentObject(store.player.interface)
-                .environmentObject(store.appearance)
+                .environment(store.player.interface)
+                .environment(store.appearance)
                 .preferredColorScheme(.dark)
                 // No scroll bars anywhere; sheets and pushed pages inherit this.
                 .scrollIndicators(.hidden)
@@ -26,8 +26,8 @@ private enum AppTab: Hashable {
 struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(AppStore.self) private var store
-    @EnvironmentObject private var interface: PlaybackInterfaceState
-    @EnvironmentObject private var appearance: ArtworkAppearance
+    @Environment(PlaybackInterfaceState.self) private var interface
+    @Environment(ArtworkAppearance.self) private var appearance
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selection = AppTab.library
     @State private var searchQuery = ""
@@ -54,10 +54,11 @@ struct RootView: View {
             .tint(appearance.theme.accent)
             // Song menus inside the player's queue sheet present their own prompt.
             .newPlaylistPrompt(isActive: !interface.expanded)
-            .task(id: store.sessionID) { await store.ensurePlaylists() }
-            // Sends listens saved while offline as soon as the server is reachable.
+            // Runs whenever the server becomes reachable: loads playlists for song menus if they
+            // haven't loaded yet, and sends listens saved while offline.
             .task(id: "\(store.sessionID):\(store.downloads.connected)") {
                 guard store.downloads.connected, let api = store.api else { return }
+                await store.ensurePlaylists()
                 await store.player.scrobbles.flush(api: api)
                 // Kept playlists pick up songs added on other devices.
                 await store.syncOfflinePlaylists()
@@ -99,7 +100,7 @@ struct RootView: View {
                     if tab != .search { searchPresented = false }
                 }
                 .tabBarMinimizeBehavior(.onScrollDown)
-                .tabViewBottomAccessory(isEnabled: interface.current != nil) {
+                .tabViewBottomAccessory(isEnabled: interface.currentID != nil) {
                     MiniPlayer()
                 }
             }

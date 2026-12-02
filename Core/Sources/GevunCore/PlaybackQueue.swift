@@ -55,6 +55,25 @@ public struct PlaybackQueue: Codable, Sendable {
             original.append(song)
         }
     }
+    /// Removes a song that isn't playing. The playing song stays where it is.
+    public mutating func remove(at position: Int) {
+        guard songs.indices.contains(position), position != index else { return }
+        let song = songs.remove(at: position)
+        if position < index { index -= 1 }
+        if !shuffled {
+            original = songs
+        } else if let match = original.firstIndex(where: { $0.id == song.id }) {
+            original.remove(at: match)
+        }
+    }
+
+    /// Removes everything after the playing song.
+    public mutating func clearUpcoming() {
+        guard index + 1 < songs.count else { return }
+        songs.removeSubrange((index + 1)...)
+        original = shuffled ? original.filter { song in songs.contains { $0.id == song.id } } : songs
+    }
+
     public mutating func toggleShuffle() {
         guard let current else { return }
         if shuffled {

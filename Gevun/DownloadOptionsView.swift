@@ -12,7 +12,7 @@ struct DownloadOptionsView: View {
 
     private var status: DownloadBatchStatus {
         DownloadBatchStatus(
-            library: store.downloads.library, songs: selection.songs,
+            jobs: store.downloads.jobs, copies: store.downloads.savedCopies, songs: selection.songs,
             namespace: DownloadKey.namespace(for: selection.instance), quality: quality)
     }
 

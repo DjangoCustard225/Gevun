@@ -78,6 +78,23 @@ final class DownloadTests: XCTestCase {
         XCTAssertNotNil(library.enqueue(track, namespace: "server", quality: DownloadQuality(format: .opus)))
     }
 
+    func testQueueingManySongsSkipsQueuedSavedAndRepeatedOnes() throws {
+        var library = DownloadLibrary()
+        let first = try song("1")
+        let second = try song("2")
+        let third = try song("3")
+        let saved = try XCTUnwrap(library.enqueue(first, namespace: "server", quality: DownloadQuality()))
+        library.complete(saved, filename: "one.flac", bytes: 100)
+        library.enqueue(second, namespace: "server", quality: DownloadQuality())
+        let added = library.enqueue([first, second, third, third], namespace: "server", quality: DownloadQuality())
+        XCTAssertEqual(added.count, 1, "Only the song neither saved nor queued is added, once")
+        XCTAssertEqual(library.jobs.map(\.key.songID), ["2", "3"])
+        // A different quality replaces the saved copy, the same as queueing songs one at a time.
+        let replacements = library.enqueue([first], namespace: "server", quality: DownloadQuality(format: .opus))
+        XCTAssertEqual(replacements.count, 1)
+        XCTAssertEqual(library.copies.count, 1)
+    }
+
     func testReplacementRetainsOldCopyUntilCommitAndLateCompletionCannotResurrectCancellation() throws {
         var library = DownloadLibrary()
         let track = try song()

@@ -44,15 +44,17 @@ struct FavoritesView: View {
             ($0.starred, $0.name, $0.name)
         }
     }
-    private var isEmpty: Bool {
-        switch kind {
-        case .songs: songs.isEmpty
-        case .albums: albums.isEmpty
-        case .artists: artists.isEmpty
-        }
-    }
-
     var body: some View {
+        // Only the list on screen is filtered and sorted, and only once per update.
+        let songs = kind == .songs ? self.songs : []
+        let albums = kind == .albums ? self.albums : []
+        let artists = kind == .artists ? self.artists : []
+        let isEmpty =
+            switch kind {
+            case .songs: songs.isEmpty
+            case .albums: albums.isEmpty
+            case .artists: artists.isEmpty
+            }
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Picker("Favorites", selection: $kind) {
@@ -95,8 +97,9 @@ struct FavoritesView: View {
             }
         }
         .pageBackground()
-        .task(id: store.sessionID) { await load() }
-        .listeningLinkPresentation()
+        .task(id: "\(store.sessionID):\(store.downloads.connected)") { await load() }
+        .refreshable { await load() }
+        .sharePresentation()
     }
 
     /// Orders a list by the chosen sort. `fields` gives each item's favourited date, title and artist.

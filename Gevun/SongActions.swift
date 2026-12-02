@@ -6,7 +6,7 @@ struct PlayActions: View {
     @Environment(AppStore.self) private var store
     let songs: [Song]
     var body: some View {
-        Button("Play", systemImage: "play.fill") { store.player.play(songs) }
+        Button("Play", systemImage: "play.fill") { store.player.start(songs) }
         Button("Shuffle", systemImage: "shuffle") { store.player.start(songs, shuffle: true) }
     }
 }
@@ -23,16 +23,17 @@ struct QueueActions: View {
     }
 }
 
-/// The menu shared by every song row. `remove` adds "Remove from Playlist".
+/// The menu shared by every song row. `remove` adds a destructive "Remove from Playlist" (or `removeTitle`).
 struct SongActions: View {
     let song: Song
     var remove: (() -> Void)? = nil
+    var removeTitle = "Remove from Playlist"
     var body: some View {
         QueueActions(songs: [song])
         AddToPlaylistMenu(songs: [song])
         FavoriteButton(id: song.id, starred: song.starred, kind: .song)
         if let remove {
-            Button("Remove from Playlist", systemImage: "minus.circle", role: .destructive, action: remove)
+            Button(removeTitle, systemImage: "minus.circle", role: .destructive, action: remove)
         }
         SongDownloadActions(song: song)
     }

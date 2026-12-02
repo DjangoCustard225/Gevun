@@ -7,7 +7,9 @@ final class ArtworkCache {
     weak var downloads: DownloadStore?
     private let cache = NSCache<NSString, UIImage>()
     private let disk = ArtworkDiskCache()
-    private var tasks: [String: Task<UIImage?, Never>] = [:]
+    /// Covers being fetched, with a token for each caller still waiting. A fetch nobody is waiting for
+    /// any more, such as for a row scrolled off screen, is cancelled so visible covers load first.
+    private var loads: [String: (task: Task<UIImage?, Never>, waiters: Set<UUID>)] = [:]
     /// Covers the server couldn't provide, so scrolling past them doesn't ask again straight away.
     private var failures: [String: Date] = [:]
     private var generation = UUID()
@@ -26,17 +28,48 @@ final class ArtworkCache {
     func image(id: String, api: NavidromeAPI, size: Int = 600) async -> UIImage? {
         let key = key(id: id, api: api, size: size)
         if let image = cache.object(forKey: key as NSString) { return image }
-        if let task = tasks[key] { return await task.value }
-        if let failed = failures[key], Date().timeIntervalSince(failed) < Self.retryDelay { return nil }
         let generation = generation
+        // Offline, the server isn't tried at all, and a miss isn't remembered, so covers load once it's back.
+        let online = downloads?.connected ?? true
+        let task: Task<UIImage?, Never>
+        if let load = loads[key] {
+            task = load.task
+        } else {
+            if let failed = failures[key], Date().timeIntervalSince(failed) < Self.retryDelay { return nil }
+            task = load(id: id, key: key, api: api, size: size, online: online)
+            loads[key] = (task, [])
+        }
+        let token = UUID()
+        loads[key]?.waiters.insert(token)
+        let result = await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.release(token, key: key, task: task) }
+        }
+        // Checked before releasing: the last caller to release cancels the finished task.
+        let usable = self.generation == generation && !task.isCancelled && !Task.isCancelled
+        release(token, key: key, task: task)
+        guard usable else { return nil }
+        if let result {
+            failures[key] = nil
+            let cost =
+                result.cgImage.map { $0.bytesPerRow * $0.height } ?? Int(result.size.width * result.size.height * 4)
+            cache.setObject(result, forKey: key as NSString, cost: cost)
+        } else if online {
+            failures[key] = Date()
+        }
+        return result
+    }
+
+    private func load(id: String, key: String, api: NavidromeAPI, size: Int, online: Bool) -> Task<UIImage?, Never> {
         let local = downloads?.artworkURL(id, instance: api.instance)
         let disk = disk
-        let task = Task<UIImage?, Never> {
+        return Task<UIImage?, Never> {
             // Files are read on the disk cache's own executor, never on the main thread.
             var data = await local.asyncFlatMap { await disk.read($0) }
             var fetched = false
             if data == nil { data = await disk.data(for: key) }
-            if data == nil {
+            if data == nil, online, !Task.isCancelled {
                 data = try? await api.artwork(id, size: size)
                 fetched = data != nil
             }
@@ -48,19 +81,19 @@ final class ArtworkCache {
             guard !Task.isCancelled else { return nil }
             return prepared ?? source
         }
-        tasks[key] = task
-        let result = await task.value
-        guard self.generation == generation, !task.isCancelled else { return nil }
-        tasks[key] = nil
-        if let result {
-            failures[key] = nil
-            let cost =
-                result.cgImage.map { $0.bytesPerRow * $0.height } ?? Int(result.size.width * result.size.height * 4)
-            cache.setObject(result, forKey: key as NSString, cost: cost)
+    }
+
+    /// Stops waiting for a fetch. Calling it twice for one caller does nothing more.
+    private func release(_ token: UUID, key: String, task: Task<UIImage?, Never>) {
+        guard var load = loads[key], load.task == task else { return }
+        load.waiters.remove(token)
+        if load.waiters.isEmpty {
+            // Finished fetches are cached by now; unfinished ones nobody wants are stopped.
+            task.cancel()
+            loads[key] = nil
         } else {
-            failures[key] = Date()
+            loads[key] = load
         }
-        return result
     }
 
     private func key(id: String, api: NavidromeAPI, size: Int) -> String {
@@ -70,8 +103,8 @@ final class ArtworkCache {
     /// Forgets covers held in memory, such as when switching servers. The disk cache is keyed by server and stays.
     func clear() {
         generation = UUID()
-        tasks.values.forEach { $0.cancel() }
-        tasks.removeAll()
+        loads.values.forEach { $0.task.cancel() }
+        loads.removeAll()
         failures.removeAll()
         cache.removeAllObjects()
     }

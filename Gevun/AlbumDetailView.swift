@@ -12,6 +12,8 @@ struct AlbumDetailView: View {
     @State private var loading = true
     @State private var message: String?
     @State private var revision = UUID()
+    /// True while the page shows only this device's songs because the server couldn't be reached.
+    @State private var showingSaved = false
 
     private var displayedAlbum: Album { detail ?? album }
     private var metadata: String {
@@ -35,33 +37,39 @@ struct AlbumDetailView: View {
 
     var body: some View {
         ArtworkPage(coverArt: displayedAlbum.coverArt ?? album.coverArt) {
-            VStack(spacing: 24) {
-                albumHeading
-                PlayButton(kind: "album", songs: songs)
-                if let message { ErrorState(message: message) { Task { await load() } } }
-                if loading {
-                    ProgressView().accessibilityLabel("Loading album")
-                        .frame(maxWidth: .infinity).padding(.vertical, 24)
-                } else if detail != nil && songs.isEmpty {
-                    ContentUnavailableView("No tracks available", systemImage: "music.note")
-                }
-                if !songs.isEmpty { trackList }
+            albumHeading
+            PlayButton(kind: "album", songs: songs)
+        } content: {
+            if let message { ErrorState(message: message) { Task { await load() } } }
+            if loading {
+                ProgressView().accessibilityLabel("Loading album")
+                    .frame(maxWidth: .infinity).padding(.vertical, 24)
+            } else if detail != nil && songs.isEmpty {
+                ContentUnavailableView("No tracks available", systemImage: "music.note")
             }
+            if !songs.isEmpty { trackList }
         }
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
+                // Grouped like the playlist page's menu: playback, collections, then sharing and saving.
                 Menu {
-                    ServerShareButton(ids: [album.id])
-                    Button("Download", systemImage: "arrow.down.circle") {
-                        if let instance = store.api?.instance {
-                            store.downloadSelection = DownloadSelection(
-                                songs: songs, album: displayedAlbum, instance: instance)
+                    Section {
+                        PlayActions(songs: songs)
+                        QueueActions(songs: songs)
+                    }
+                    Section {
+                        AddToPlaylistMenu(songs: songs)
+                        FavoriteButton(id: album.id, starred: displayedAlbum.starred, kind: .album)
+                    }
+                    Section {
+                        ServerShareButton(ids: [album.id])
+                        Button("Download", systemImage: "arrow.down.circle") {
+                            if let instance = store.api?.instance {
+                                store.downloadSelection = DownloadSelection(
+                                    songs: songs, album: displayedAlbum, instance: instance)
+                            }
                         }
                     }
-                    Button("Play album", systemImage: "play.fill") { player.play(songs) }
-                    QueueActions(songs: songs)
-                    AddToPlaylistMenu(songs: songs)
-                    FavoriteButton(id: album.id, starred: displayedAlbum.starred, kind: .album)
                 } label: {
                     Image(systemName: "ellipsis").foregroundStyle(.white)
                 }
@@ -69,12 +77,15 @@ struct AlbumDetailView: View {
             }
         }
         .task(id: "\(store.sessionID):\(album.id)") { await load() }
+        .onChange(of: store.downloads.connected) { _, connected in
+            if connected && showingSaved && !downloadedOnly { Task { await load() } }
+        }
         .onChange(of: store.downloads.savedKeys) { _, _ in
             if downloadedOnly, let namespace = store.downloadNamespace {
                 songs = store.downloads.savedSongs(albumID: album.id, namespace: namespace)
             }
         }
-        .listeningLinkPresentation()
+        .sharePresentation()
     }
 
     private var albumHeading: some View {
@@ -133,6 +144,7 @@ struct AlbumDetailView: View {
         if downloadedOnly || !store.downloads.connected {
             detail = store.downloads.savedAlbum(album.id, namespace: namespace) ?? album
             songs = saved
+            showingSaved = !downloadedOnly
             if saved.isEmpty {
                 message = "No songs from this album are downloaded. Connect to your server to load them."
             }
@@ -143,11 +155,13 @@ struct AlbumDetailView: View {
             guard !Task.isCancelled, revision == token, store.api === api else { return }
             detail = value
             songs = value.songs
+            showingSaved = false
         } catch {
             if !Task.isCancelled, revision == token, store.api === api {
                 if !saved.isEmpty {
                     detail = store.downloads.savedAlbum(album.id, namespace: namespace) ?? album
                     songs = saved
+                    showingSaved = true
                 } else {
                     message = friendlyError(error)
                 }
@@ -161,7 +175,7 @@ struct AlbumTrackRow: View {
     /// Lines dividers up with the title, past the track number.
     static let dividerInset: CGFloat = 34
     @Environment(\.appTheme) private var theme
-    @EnvironmentObject private var interface: PlaybackInterfaceState
+    @Environment(PlaybackInterfaceState.self) private var interface
     let song: Song
     let number: Int
     let showArtist: Bool
@@ -174,7 +188,7 @@ struct AlbumTrackRow: View {
             Button(action: action) {
                 HStack(spacing: 10) {
                     Group {
-                        if interface.current?.id == song.id {
+                        if interface.currentID == song.id {
                             PlayingIndicator()
                         } else {
                             Text(String(number)).foregroundStyle(theme.secondary).monospacedDigit()
@@ -182,7 +196,7 @@ struct AlbumTrackRow: View {
                     }.font(.body).frame(width: 24)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(song.title).font(.body.weight(.medium))
-                            .foregroundStyle(interface.current?.id == song.id ? theme.accent : .white).lineLimit(2)
+                            .foregroundStyle(interface.currentID == song.id ? theme.accent : .white).lineLimit(2)
                         if showArtist {
                             Text(song.artistName).font(.caption).foregroundStyle(theme.secondary).lineLimit(1)
                         }

@@ -6,13 +6,14 @@ struct DownloadsSettingsView: View {
     @Environment(AppStore.self) private var store
     @State private var sort = DownloadSort.title
     @State private var removingAll = false
+    @State private var sortedCopies = SortedDownloads()
     private var namespace: String { store.downloadNamespace ?? "" }
 
     var body: some View {
         @Bindable var downloads = store.downloads
-        let copies = downloads.library.copies.filter { $0.key.namespace == namespace }
-        let jobs = downloads.library.jobs.filter { $0.key.namespace == namespace }
-        let sorted = copies.sorted(by: sort.precedes)
+        let copies = downloads.copies(namespace: namespace)
+        let jobs = downloads.jobs.filter { $0.key.namespace == namespace }
+        let sorted = sortedCopies(copies, by: sort)
 
         List {
             if let error = downloads.storageError {
@@ -57,6 +58,7 @@ struct DownloadsSettingsView: View {
             .listRowBackground(Color.clear)
         }
         .listStyle(.plain)
+        .readableContentMargins()
         .listSectionSpacing(.compact)
         .navigationTitle("Downloads").navigationBarTitleDisplayMode(.inline)
         .pageBackground()
@@ -74,7 +76,7 @@ struct DownloadsSettingsView: View {
                         Picker("Sort by", selection: $sort) {
                             ForEach(DownloadSort.allCases) { order in Text(order.rawValue).tag(order) }
                         }
-                        Section { DownloadExportLink(copies: copies, title: "Export all downloads") }
+                        Section { DownloadExportButton(copies: sorted, title: "Export all downloads") }
                     }
                     Section {
                         Toggle("Wi-Fi only", isOn: $downloads.wifiOnly).tint(theme.switchTint)
@@ -100,7 +102,24 @@ struct DownloadsSettingsView: View {
         .onChange(of: store.sessionID) { _, _ in
             removingAll = false
         }
-        .listeningLinkPresentation()
+        .sharePresentation()
+    }
+}
+
+/// The last sorted list, reused while the saved songs and order stay the same, so a transfer updating
+/// doesn't sort every saved song again.
+@MainActor private final class SortedDownloads {
+    private var source: [OfflineSong] = []
+    private var sort: DownloadSort?
+    private var result: [OfflineSong] = []
+
+    func callAsFunction(_ copies: [OfflineSong], by sort: DownloadSort) -> [OfflineSong] {
+        if sort != self.sort || !copies.sharesStorage(with: source) {
+            source = copies
+            self.sort = sort
+            result = copies.sorted(by: sort.precedes)
+        }
+        return result
     }
 }
 

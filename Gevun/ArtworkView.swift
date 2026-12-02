@@ -8,6 +8,7 @@ struct ArtworkView: View {
     var size: Int = 600
     var cornerRadius: CGFloat = Theme.artworkCornerRadius
     @State private var image: UIImage?
+    @State private var loadedKey: String?
     var body: some View {
         // A cached cover shows in the row's first frame, so scrolling back doesn't flash the placeholder.
         let shown =
@@ -22,16 +23,26 @@ struct ArtworkView: View {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).strokeBorder(
                     theme.border, lineWidth: 1)
             }
-            .task(id: "\(store.activeID?.uuidString ?? ""):\(id ?? ""):\(size)") {
+            // Covers that couldn't load offline try again once the connection is back.
+            .task(id: "\(store.activeID?.uuidString ?? ""):\(id ?? ""):\(size):\(store.downloads.connected)") {
                 guard let id, let api = store.api else {
                     image = nil
+                    loadedKey = nil
                     return
                 }
-                image = store.artwork.cachedImage(id: id, api: api, size: size)
-                if image != nil { return }
+                let key = "\(api.instance.id):\(id):\(size)"
+                if let cached = store.artwork.cachedImage(id: id, api: api, size: size) {
+                    image = cached
+                    loadedKey = key
+                    return
+                }
+                // Already showing this cover, so a change in connection doesn't flash the placeholder.
+                if loadedKey == key, image != nil { return }
+                image = nil
                 let result = await store.artwork.image(id: id, api: api, size: size)
                 guard !Task.isCancelled else { return }
                 image = result
+                loadedKey = result == nil ? nil : key
             }
             .accessibilityHidden(true)
     }

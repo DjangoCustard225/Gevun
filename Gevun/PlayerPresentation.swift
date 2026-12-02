@@ -278,8 +278,8 @@ struct HostedPlayerView: View {
     let motion: PlayerDismissalMotion
     let onClose: (CGFloat) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ObservedObject private var interface: PlaybackInterfaceState
-    @ObservedObject private var appearance: ArtworkAppearance
+    private var interface: PlaybackInterfaceState { store.player.interface }
+    private var appearance: ArtworkAppearance { store.appearance }
 
     init(
         store: AppStore, safeAreaInsets: EdgeInsets, motion: PlayerDismissalMotion,
@@ -289,14 +289,12 @@ struct HostedPlayerView: View {
         self.safeAreaInsets = safeAreaInsets
         self.motion = motion
         self.onClose = onClose
-        _interface = ObservedObject(wrappedValue: store.player.interface)
-        _appearance = ObservedObject(wrappedValue: store.appearance)
     }
 
     var body: some View {
         NowPlayingView(safeAreaInsets: safeAreaInsets, motion: motion, onClose: onClose)
-            .environment(store).environmentObject(store.player).environmentObject(appearance)
-            .environmentObject(store.player.interface)
+            .environment(store).environmentObject(store.player).environment(appearance)
+            .environment(interface)
             .environment(\.appTheme, appearance.theme).environment(\.colorScheme, .dark)
             .tint(appearance.theme.accent).scrollIndicators(.hidden).ignoresSafeArea()
             .task(id: "\(store.sessionID):\(interface.current?.coverArt ?? "")") {
