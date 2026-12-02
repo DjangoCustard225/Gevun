@@ -2,7 +2,12 @@ import SwiftUI
 import Combine
 import GevunCore
 
+/// Lyrics for the playing song, as a sheet, or as a panel inside the iPad player (`embedded`), where
+/// the player's own backdrop and song details already surround it and the text is set larger.
 struct LyricsView: View {
+    var embedded = false
+    /// Closes the panel. Without it, the close button dismisses the sheet.
+    var onClose: (() -> Void)? = nil
     @Environment(\.appTheme) private var theme
     @Environment(AppStore.self) private var store
     @Environment(PlaybackInterfaceState.self) private var interface
@@ -29,12 +34,16 @@ struct LyricsView: View {
             // place in the layout, so rotating doesn't reload them.
             GeometryReader { proxy in
                 HStack(spacing: 0) {
-                    if proxy.size.width > proxy.size.height { NowPlayingSummary().frame(width: 260) }
-                    content.frame(maxWidth: 720)
+                    if !embedded && proxy.size.width > proxy.size.height {
+                        NowPlayingSummary().frame(width: 260)
+                    }
+                    content.frame(maxWidth: embedded ? .infinity : 720)
                 }
                 .frame(maxWidth: .infinity)
             }
-            .background { LyricsBackdrop() }
+            .background {
+                if !embedded { LyricsBackdrop() }
+            }
             .navigationTitle("").navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
         }
@@ -96,7 +105,8 @@ struct LyricsView: View {
                             let seekTime = lyrics.seekTime(for: index)
                             let text = LyricsText(
                                 text: line.value, synced: seekTime != nil, active: activeLine == index,
-                                adjacent: activeLine.map { abs($0 - index) == 1 } ?? false, width: width)
+                                adjacent: activeLine.map { abs($0 - index) == 1 } ?? false, width: width,
+                                large: embedded)
                             if let seekTime {
                                 Button {
                                     seek(to: seekTime, line: index, proxy: proxy)
@@ -145,7 +155,9 @@ struct LyricsView: View {
         // Swiping down also closes the sheet; the system draws this as a Liquid Glass ✕ for
         // VoiceOver, Switch Control and anyone who doesn't know to swipe.
         ToolbarItem(placement: .topBarTrailing) {
-            Button(role: .close) { dismiss() }
+            Button(role: .close) {
+                if let onClose { onClose() } else { dismiss() }
+            }
         }
     }
 
@@ -225,14 +237,20 @@ private struct LyricsText: View {
     let active: Bool
     let adjacent: Bool
     let width: CGFloat
+    /// Set larger beside the iPad player, like the room a big screen gives it.
+    var large = false
 
     private var highlighted: Bool { synced && active }
+    private var scale: CGFloat { large ? 1.35 : 1 }
     private var blur: CGFloat { !synced || highlighted ? 0 : (adjacent ? 1.5 : 2.5) }
     private var opacity: Double { !synced || highlighted ? 1 : (adjacent ? 0.6 : 0.45) }
 
     var body: some View {
         Text(text)
-            .font(.system(size: highlighted ? highlightedLyricSize : lyricSize, weight: synced ? .bold : .semibold))
+            .font(
+                .system(
+                    size: (highlighted ? highlightedLyricSize : lyricSize) * scale, weight: synced ? .bold : .semibold)
+            )
             .foregroundStyle(.white.opacity(opacity))
             .contentTransition(transition)
             .fixedSize(horizontal: false, vertical: true)
@@ -244,7 +262,7 @@ private struct LyricsText: View {
 
     private var transition: ContentTransition {
         guard synced else { return .interpolate }
-        let font = UIFont.systemFont(ofSize: highlightedLyricSize, weight: .bold)
+        let font = UIFont.systemFont(ofSize: highlightedLyricSize * scale, weight: .bold)
         let bounds = (text as NSString).boundingRect(
             with: CGSize(width: width, height: .greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font], context: nil)

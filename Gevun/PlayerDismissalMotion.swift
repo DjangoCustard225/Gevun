@@ -16,6 +16,10 @@ final class PlayerDismissalMotion: ObservableObject {
     private var lastTimestamp: CFTimeInterval?
     private var completion: (() -> Void)?
 
+    /// Where, in window coordinates, a scrolling panel (lyrics or the queue) sits beside the player.
+    /// Pulling down there scrolls the panel instead of closing the player.
+    var scrollingRegion: CGRect?
+
     var progress: CGFloat { min(1, offset / CGFloat(physics.height * 0.4)) }
     var cornerRadius: CGFloat { 28 * offset / (offset + 60) }
     var isDismissing: Bool { phase == .dismissing }

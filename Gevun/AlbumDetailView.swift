@@ -4,7 +4,6 @@ import GevunCore
 struct AlbumDetailView: View {
     @Environment(\.appTheme) private var theme
     @Environment(AppStore.self) private var store
-    @Environment(\.artworkPageSplit) private var split
     private var player: PlayerStore { store.player }
     let album: Album
     var downloadedOnly = false
@@ -38,7 +37,7 @@ struct AlbumDetailView: View {
 
     var body: some View {
         ArtworkPage(coverArt: displayedAlbum.coverArt ?? album.coverArt) {
-            albumHeading
+            ArtworkPageReader { split in albumHeading(split: split) }
             PlayButton(kind: "album", songs: songs)
         } content: {
             if let message { ErrorState(message: message) { Task { await load() } } }
@@ -89,9 +88,9 @@ struct AlbumDetailView: View {
         .sharePresentation()
     }
 
-    private var albumHeading: some View {
+    private func albumHeading(split: Bool) -> some View {
         VStack(alignment: split ? .leading : .center, spacing: split ? 2 : 8) {
-            Text(displayedAlbum.name).font(.title2.weight(.bold)).foregroundStyle(.white)
+            Text(displayedAlbum.name).font(split ? .title.weight(.bold) : .title2.weight(.bold)).foregroundStyle(.white)
                 .lineLimit(split ? 2 : nil)
                 .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
             if let artist {

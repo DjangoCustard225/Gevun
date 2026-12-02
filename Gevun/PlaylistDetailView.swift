@@ -6,7 +6,6 @@ struct PlaylistDetailView: View {
     @Environment(\.appTheme) private var theme
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.artworkPageSplit) private var split
     private var player: PlayerStore { store.player }
     let playlist: Playlist
     @State private var detail: Playlist?
@@ -40,7 +39,7 @@ struct PlaylistDetailView: View {
 
     var body: some View {
         ArtworkPage(coverArt: shown.coverArt) {
-            heading
+            ArtworkPageReader { split in heading(split: split) }
             PlayButton(kind: "playlist", songs: songs)
         } content: {
             if let message { ErrorState(message: message) { Task { await load() } } }
@@ -70,9 +69,9 @@ struct PlaylistDetailView: View {
         .sharePresentation()
     }
 
-    private var heading: some View {
+    private func heading(split: Bool) -> some View {
         VStack(alignment: split ? .leading : .center, spacing: split ? 4 : 8) {
-            Text(shown.name).font(.title2.weight(.bold)).foregroundStyle(.white)
+            Text(shown.name).font(split ? .title.weight(.bold) : .title2.weight(.bold)).foregroundStyle(.white)
                 .lineLimit(split ? 2 : nil)
                 .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
             if !caption.isEmpty {

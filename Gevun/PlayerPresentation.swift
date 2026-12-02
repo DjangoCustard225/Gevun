@@ -238,6 +238,7 @@ private final class PlayerSurfaceController: UIViewController, UIGestureRecogniz
         guard !entering, !closing, !pullActive, presentedViewController == nil,
             host.presentedViewController == nil
         else { return false }
+        if let region = motion.scrollingRegion, region.contains(touch.location(in: nil)) { return false }
         var ancestor = touch.view
         while let view = ancestor {
             // Seeking owns its complete touch sequence, including vertical drift.
