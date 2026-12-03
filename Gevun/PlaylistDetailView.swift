@@ -43,7 +43,7 @@ struct PlaylistDetailView: View {
     }
 
     var body: some View {
-        ArtworkPage(coverArt: shown.coverArt) {
+        ArtworkPage(coverArt: shown.coverArt, coverCard: true) {
             heading
             PlaybackButtons(kind: "playlist", songs: songs) { keepDownloadedButton }
         } content: {
@@ -73,11 +73,11 @@ struct PlaylistDetailView: View {
     }
 
     private var heading: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 10) {
             Text(shown.name).font(.title2.weight(.bold)).foregroundStyle(.white)
                 .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
             if !caption.isEmpty {
-                Text(caption).font(.subheadline.weight(.medium)).foregroundStyle(theme.secondary)
+                Text(caption).font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.6))
             }
         }.multilineTextAlignment(.center).frame(maxWidth: .infinity)
     }

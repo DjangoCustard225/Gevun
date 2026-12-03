@@ -1,19 +1,69 @@
 import SwiftUI
 import GevunCore
 
-/// Marks the song that's playing. The bars animate while audio plays and rest while paused.
+/// Marks the song that's playing with the Dynamic Island's visualizer: five thin bars, bass on the
+/// left and treble on the right, that move with the music. They're tinted with the cover's colour
+/// and fade to white at the top. Paused, they shrink into five dimmed dots, so the song is still
+/// marked; with Reduce Motion they stay as dots.
 struct PlayingIndicator: View {
     @Environment(\.appTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(PlaybackInterfaceState.self) private var interface
+    @ScaledMetric(relativeTo: .body) private var height: CGFloat = 17
+    @State private var motion = BarMotion()
+    /// True briefly after pausing, while the bars shrink into dots.
+    @State private var settling = false
+
     var body: some View {
-        Image(systemName: "waveform")
-            .symbolEffect(
-                .variableColor.iterative.dimInactiveLayers.nonReversing,
-                isActive: interface.isPlaying && !reduceMotion
-            )
-            .foregroundStyle(theme.accent)
-            .accessibilityLabel(interface.isPlaying ? "Now playing" : "Paused")
+        let moving = interface.isPlaying && !reduceMotion
+        let barWidth = max(1.5, height * 0.13)
+        // Every display frame, so the bars glide between the meter's readings and into dots.
+        TimelineView(.animation(paused: !moving && !settling)) { context in
+            let heights = motion.step(
+                toward: moving ? interface.levels.levels : [], at: context.date)
+            HStack(spacing: height * 0.15) {
+                ForEach(0..<AudioLevelMeter.bands, id: \.self) { band in
+                    Capsule()
+                        .fill(
+                            LinearGradient(
+                                colors: [.white.opacity(0.9), theme.playerPrimary.mix(with: .white, by: 0.15)],
+                                startPoint: .top, endPoint: .bottom)
+                        )
+                        // At rest a bar is as tall as it is wide: a dot.
+                        .frame(width: barWidth, height: barWidth + (height - barWidth) * heights[band])
+                }
+            }
+            .frame(height: height)
+        }
+        .opacity(interface.isPlaying ? 1 : 0.5)
+        .animation(.easeOut(duration: 0.25), value: interface.isPlaying)
+        .task(id: moving) {
+            // Keep drawing for a moment after a pause, so the bars shrink into dots.
+            guard !moving else { return }
+            settling = true
+            try? await Task.sleep(for: .milliseconds(600))
+            settling = false
+        }
+        .accessibilityElement()
+        .accessibilityLabel(interface.isPlaying ? "Now playing" : "Paused")
+    }
+}
+
+/// The bars' shown heights, eased toward the meter's levels each frame: quick to rise with a beat,
+/// slower to fall. Not observed, since the timeline redraws every frame anyway.
+private final class BarMotion {
+    private var heights = [CGFloat](repeating: 0, count: AudioLevelMeter.bands)
+    private var last: Date?
+
+    func step(toward targets: [Float], at date: Date) -> [CGFloat] {
+        let elapsed = min(0.1, max(0, date.timeIntervalSince(last ?? date)))
+        last = date
+        for band in heights.indices {
+            let target = band < targets.count ? CGFloat(targets[band]) : 0
+            let rate: Double = target > heights[band] ? 28 : 8
+            heights[band] += (target - heights[band]) * CGFloat(1 - exp(-rate * elapsed))
+        }
+        return heights
     }
 }
 
@@ -39,7 +89,7 @@ struct SongRow: View {
                     }.frame(maxWidth: .infinity, alignment: .leading)
                     if interface.currentID == song.id {
                         // The accent is white like every title, so mark the playing song with a symbol.
-                        PlayingIndicator().font(.caption)
+                        PlayingIndicator()
                     }
                     DownloadedMark(songID: song.id)
                 }.frame(minHeight: 44).contentShape(Rectangle()).padding(.vertical, 4)

@@ -17,6 +17,8 @@ final class PlaybackInterfaceState {
     fileprivate(set) var isPlaying = false
     fileprivate(set) var buffering = false
     fileprivate(set) var error: String?
+    /// The playing audio's levels, which drive the visualizer beside the playing song.
+    let levels = AudioLevelMeter()
 
     fileprivate func update(queue: PlaybackQueue) {
         self.queue = queue
@@ -509,10 +511,22 @@ final class PlayerStore: ObservableObject {
             if resumePosition == nil { player.play() }
             updateNowPlaying()
             loadPreciseTiming(asset: asset, item: item, playbackID: playbackID)
+            meterAudio(of: asset, item: item)
             if let id = song.coverArt {
                 loadArtwork(id: id, api: api, playbackID: playbackID)
             }
         } catch { fail("Playback could not start. Check the server connection and try again.") }
+    }
+
+    /// Feeds the item's audio to the visualizer. It's set once the audio track has loaded, which
+    /// doesn't interrupt playback.
+    private func meterAudio(of asset: AVAsset, item: AVPlayerItem) {
+        let meter = interface.levels
+        meter.reset()
+        Task { [weak item] in
+            guard let track = try? await asset.loadTracks(withMediaType: .audio).first, let item else { return }
+            item.audioMix = meter.audioMix(for: track)
+        }
     }
 
     private func loadPreciseTiming(asset: AVAsset, item: AVPlayerItem, playbackID: UUID) {

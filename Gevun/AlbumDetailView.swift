@@ -39,7 +39,7 @@ struct AlbumDetailView: View {
     private var hasMultipleDiscs: Bool { songs.contains { ($0.discNumber ?? 1) > 1 } }
 
     var body: some View {
-        ArtworkPage(coverArt: displayedAlbum.coverArt ?? album.coverArt) {
+        ArtworkPage(coverArt: displayedAlbum.coverArt ?? album.coverArt, coverCard: true) {
             albumHeading
             PlaybackButtons(kind: "album", songs: songs) {
                 FavoriteCircle(id: album.id, starred: displayedAlbum.starred, kind: .album)
@@ -93,7 +93,8 @@ struct AlbumDetailView: View {
     }
 
     private var albumHeading: some View {
-        VStack(spacing: 8) {
+        // Spaced and sized like Apple Music's album header.
+        VStack(spacing: 0) {
             Text(displayedAlbum.name).font(.title2.weight(.bold)).foregroundStyle(.white)
                 .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
             if let artist {
@@ -101,13 +102,13 @@ struct AlbumDetailView: View {
                     ArtistDetailView(artist: artist)
                 } label: {
                     Text(displayedAlbum.artistName).font(.title3).foregroundStyle(.white.opacity(0.9))
-                        .frame(minHeight: 44)
-                }.buttonStyle(.plain).accessibilityHint("Open artist page")
+                }.buttonStyle(.plain).padding(.top, 4).accessibilityHint("Open artist page")
             } else {
-                Text(displayedAlbum.artistName).font(.title3).foregroundStyle(.white.opacity(0.9))
+                Text(displayedAlbum.artistName).font(.title3).foregroundStyle(.white.opacity(0.9)).padding(.top, 4)
             }
             if !metadata.isEmpty {
-                Text(metadata).font(.subheadline.weight(.medium)).foregroundStyle(theme.secondary)
+                Text(metadata).font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.6))
+                    .padding(.top, 10)
             }
         }.multilineTextAlignment(.center).frame(maxWidth: .infinity)
     }
@@ -184,7 +185,7 @@ struct AlbumDetailView: View {
 /// A numbered track row, shared by album and playlist pages.
 struct AlbumTrackRow: View {
     /// Lines dividers up with the title, past the track number.
-    static let dividerInset: CGFloat = 34
+    static let dividerInset: CGFloat = 38
     @Environment(\.appTheme) private var theme
     @Environment(PlaybackInterfaceState.self) private var interface
     let song: Song
@@ -204,9 +205,9 @@ struct AlbumTrackRow: View {
                         } else {
                             Text(String(number)).foregroundStyle(theme.secondary).monospacedDigit()
                         }
-                    }.font(.body).frame(width: 24)
+                    }.font(.body).frame(width: 28)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(song.title).font(.body.weight(.medium))
+                        Text(song.title).font(.body)
                             .foregroundStyle(interface.currentID == song.id ? theme.accent : .white).lineLimit(2)
                         if showArtist {
                             Text(song.artistName).font(.caption).foregroundStyle(theme.secondary).lineLimit(1)
@@ -215,7 +216,8 @@ struct AlbumTrackRow: View {
                     DownloadedMark(songID: song.id)
                     Text(TimeLabel.clock(Double(song.duration ?? 0))).font(.caption).monospacedDigit()
                         .foregroundStyle(theme.secondary)
-                }.frame(minHeight: 56).contentShape(Rectangle()).padding(.vertical, 4)
+                    // 54-point rows, as in Apple Music.
+                }.frame(minHeight: 46).contentShape(Rectangle()).padding(.vertical, 4)
             }.buttonStyle(.plain)
             Menu {
                 SongActions(song: song, remove: remove)

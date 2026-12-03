@@ -22,6 +22,15 @@ struct AppTheme {
             playerPrimary: playerPrimary, playerSecondary: playerSecondary, usesOLEDBackground: true)
     }
 
+    /// For pages filled with a cover's colour: separators and secondary text are translucent white,
+    /// so they stay visible and take on the colour beneath, as in Apple Music.
+    var onCoverColor: AppTheme {
+        AppTheme(
+            background: background, surface: surface, elevated: elevated, accent: accent,
+            secondary: .white.opacity(0.6), border: .white.opacity(0.2), playerPrimary: playerPrimary,
+            playerSecondary: playerSecondary, usesOLEDBackground: usesOLEDBackground)
+    }
+
     static let fallback = AppTheme(
         background: Theme.background, surface: Theme.surface, elevated: Theme.elevated,
         accent: Theme.defaultAccent, secondary: Theme.secondary, border: Theme.border,

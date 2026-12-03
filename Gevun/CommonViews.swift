@@ -42,7 +42,7 @@ struct PlaybackButtons<Trailing: View>: View {
 
     var body: some View {
         GlassEffectContainer {
-            HStack(spacing: 16) {
+            HStack(spacing: 14) {
                 Group {
                     Button {
                         store.player.start(songs, shuffle: true)
@@ -54,9 +54,9 @@ struct PlaybackButtons<Trailing: View>: View {
                         store.player.start(songs)
                     } label: {
                         Label("Play", systemImage: "play.fill")
-                            .font(.title3.weight(.semibold)).foregroundStyle(.black)
+                            .font(.headline).foregroundStyle(.black)
                             .lineLimit(1).minimumScaleFactor(0.7)
-                            .frame(width: 176, height: GlassCircle.side)
+                            .frame(width: 160, height: GlassCircle.side)
                             .contentShape(.capsule)
                             .glassEffect(.regular.tint(.white).interactive(), in: .capsule)
                     }
@@ -75,7 +75,7 @@ struct PlaybackButtons<Trailing: View>: View {
 
 /// A round Liquid Glass button face with a symbol, used beside the Play button.
 struct GlassCircle: View {
-    static let side: CGFloat = 56
+    static let side: CGFloat = 52
     let symbol: String
     var body: some View {
         Image(systemName: symbol).font(.title3.weight(.semibold)).foregroundStyle(.white)

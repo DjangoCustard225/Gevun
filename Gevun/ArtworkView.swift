@@ -7,6 +7,8 @@ struct ArtworkView: View {
     let id: String?
     var size: Int = 600
     var cornerRadius: CGFloat = Theme.artworkCornerRadius
+    /// The faint outline that keeps small covers distinct; large covers draw their own edge.
+    var bordered = true
     @State private var image: UIImage?
     @State private var loadedKey: String?
     var body: some View {
@@ -20,8 +22,10 @@ struct ArtworkView: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).strokeBorder(
-                    theme.border, lineWidth: 1)
+                if bordered {
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).strokeBorder(
+                        theme.border, lineWidth: 1)
+                }
             }
             // Covers that couldn't load offline try again once the connection is back.
             .task(id: "\(store.activeID?.uuidString ?? ""):\(id ?? ""):\(size):\(store.downloads.connected)") {
