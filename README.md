@@ -1,16 +1,21 @@
-# Gevun
+<p align="center">
+  <img src="docs/app-icon.png" width="112" alt="Gevun app icon">
+</p>
+
+<h1 align="center">Gevun</h1>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/iOS-27%2B-007AFF?style=flat-square" alt="Requires iOS 27 or later">
+</p>
 
 A music player for your Navidrome library on iPhone.
 
 ## Screenshots
 
-<p align="center">
-  <a href="docs/screenshots/albums.webp"><img src="docs/screenshots/albums.webp" width="220" alt="Albums library with cover artwork"></a>
-  <a href="docs/screenshots/album.webp"><img src="docs/screenshots/album.webp" width="220" alt="Album details and track list"></a>
-  <a href="docs/screenshots/player.webp"><img src="docs/screenshots/player.webp" width="220" alt="Music player with colors drawn from the album artwork"></a>
-  <a href="docs/screenshots/artist.webp"><img src="docs/screenshots/artist.webp" width="220" alt="Artist biography and albums"></a>
-  <a href="docs/screenshots/songs.webp"><img src="docs/screenshots/songs.webp" width="220" alt="Songs library and mini player"></a>
-</p>
+<picture>
+  <source media="(max-width: 600px)" srcset="docs/screenshots/gevun-phone.png">
+  <img src="docs/screenshots/gevun-wide.png" width="100%" alt="Gevun library, album, playlist, now playing, lyrics and queue screens">
+</picture>
 
 ## Features
 
