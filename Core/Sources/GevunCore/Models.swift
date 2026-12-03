@@ -88,7 +88,6 @@ public struct Song: Codable, Identifiable, Hashable, Sendable {
     public let year: Int?
     public let genre: String?
     public let suffix: String?
-    public let bitRate: Int?
     public let size: Int64?
     public var starred: String?
     public var artistName: String {
