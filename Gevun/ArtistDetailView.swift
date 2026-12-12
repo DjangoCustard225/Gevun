@@ -19,6 +19,8 @@ struct ArtistDetailView: View {
     private var loadKey: String { "\(store.sessionID):\(artist.id)" }
     @State private var topSongs: [Song] = []
     @State private var topSongsLoading = true
+    /// The Top Songs page in view, for the dots below it.
+    @State private var topSongsPage: Int? = 0
     /// True while the page shows only downloaded albums because the server couldn't be reached.
     @State private var showingSaved = false
 
@@ -48,7 +50,7 @@ struct ArtistDetailView: View {
                 Menu {
                     FavoriteButton(id: artist.id, starred: detail?.starred ?? artist.starred, kind: .artist)
                 } label: {
-                    Image(systemName: "ellipsis").foregroundStyle(.white)
+                    Image(systemName: "ellipsis").foregroundStyle(.primary)
                 }.accessibilityLabel("Artist actions")
             }
         }
@@ -66,7 +68,7 @@ struct ArtistDetailView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(detail?.name ?? artist.name).font(.title2.weight(.bold)).foregroundStyle(.white)
+            Text(detail?.name ?? artist.name).font(.title2.weight(.bold)).foregroundStyle(.primary)
                 .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity).accessibilityAddTraits(.isHeader)
             about
@@ -163,24 +165,57 @@ struct ArtistDetailView: View {
 
     private var topSongPages: some View {
         let pages = stride(from: 0, to: topSongs.count, by: 5).map { $0..<min($0 + 5, topSongs.count) }
-        return ScrollView(.horizontal) {
-            LazyHStack(alignment: .top, spacing: 40) {
-                ForEach(pages, id: \.self) { page in
-                    VStack(spacing: 0) {
-                        ForEach(page, id: \.self) { index in
-                            SongRow(song: topSongs[index]) { store.player.play(topSongs, at: index) }
+        return VStack(spacing: 10) {
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: 40) {
+                    ForEach(pages.indices, id: \.self) { page in
+                        VStack(spacing: 0) {
+                            ForEach(pages[page], id: \.self) { index in
+                                SongRow(song: topSongs[index]) { store.player.play(topSongs, at: index) }
+                            }
                         }
+                        // The container width already excludes the 20-point margins, so each page fills the
+                        // content width exactly and the next page starts off screen.
+                        .containerRelativeFrame(.horizontal)
                     }
-                    // The container width already excludes the 20-point margins, so each page fills the
-                    // content width exactly and the next page starts off screen.
-                    .containerRelativeFrame(.horizontal)
                 }
+                .scrollTargetLayout()
             }
-            .scrollTargetLayout()
+            .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
+            .scrollPosition(id: $topSongsPage)
+            .contentMargins(.horizontal, 20, for: .scrollContent)
+            .padding(.horizontal, -20)
+            if pages.count > 1 { pageDots(count: pages.count) }
         }
-        .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
-        .contentMargins(.horizontal, 20, for: .scrollContent)
-        .padding(.horizontal, -20)
+    }
+
+    /// One dot per Top Songs page, the current one filled; tapping a dot turns to its page.
+    private func pageDots(count: Int) -> some View {
+        let current = topSongsPage ?? 0
+        return HStack(spacing: 8) {
+            ForEach(0..<count, id: \.self) { page in
+                Button {
+                    withAnimation { topSongsPage = page }
+                } label: {
+                    Circle().fill(page == current ? Color.primary : theme.secondary.opacity(0.5))
+                        .frame(width: 7, height: 7)
+                        .frame(width: 16, height: 24).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .animation(.easeOut(duration: 0.2), value: current)
+        .accessibilityElement()
+        .accessibilityLabel("Top Songs page")
+        .accessibilityValue("\(current + 1) of \(count)")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: if current + 1 < count { withAnimation { topSongsPage = current + 1 } }
+            case .decrement: if current > 0 { withAnimation { topSongsPage = current - 1 } }
+            @unknown default: break
+            }
+        }
     }
 
     /// Same footprint as a `SongRow`: 56-point cover, two lines, 4 points of padding above and below.
@@ -236,6 +271,7 @@ struct ArtistDetailView: View {
         message = nil
         infoFailed = false
         topSongs = []
+        topSongsPage = 0
         topSongsLoading = true
         showingSaved = !store.downloads.connected
         guard !showingSaved else {

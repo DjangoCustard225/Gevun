@@ -81,15 +81,15 @@ struct ArtworkScrollEdges: ViewModifier {
 }
 
 /// The scaffold shared by album, artist and playlist pages, with the page's heading and content below
-/// the cover and a transparent navigation bar above. The page takes its colour from the artwork.
-/// Artist pages show a full-bleed photo that stretches on pull; album and playlist pages show the cover
-/// as a card.
+/// the cover and a transparent navigation bar above. Album and playlist pages show the cover as a card
+/// on a page coloured from it, and stay dark. Artist pages show a full-bleed photo that stretches on
+/// pull and fades into the page background, so they follow the appearance setting.
 struct ArtworkPage<Header: View, Content: View>: View {
     let coverArt: String?
     var coverCard = false
     @ViewBuilder var header: Header
     @ViewBuilder var content: Content
-    @State private var color: Color?
+    @Environment(\.appTheme) private var theme
 
     var body: some View {
         ScrollView {
@@ -97,7 +97,7 @@ struct ArtworkPage<Header: View, Content: View>: View {
                 if coverCard {
                     CoverHeaderView(id: coverArt)
                 } else {
-                    ArtworkHeaderView(id: coverArt, fade: color ?? .black)
+                    ArtworkHeaderView(id: coverArt, fade: theme.background)
                 }
                 VStack(spacing: 24) {
                     if coverCard {
@@ -111,22 +111,41 @@ struct ArtworkPage<Header: View, Content: View>: View {
             }.frame(maxWidth: 640).frame(maxWidth: .infinity)
                 .background { NativeScrollToTop().frame(width: 0, height: 0) }
         }
-        .modifier(CoverPageBackground(id: coverArt, color: $color))
-        .artworkPage()
+        .modifier(CoverBackground(enabled: coverCard, id: coverArt))
+        .artworkPage(alwaysDark: coverCard)
     }
 }
 
 extension View {
-    fileprivate func artworkPage() -> some View {
+    fileprivate func artworkPage(alwaysDark: Bool) -> some View {
         ignoresSafeArea(.container, edges: .top)
             .navigationTitle("").navigationBarTitleDisplayMode(.inline)
             .pageBackground()
             .modifier(ArtworkScrollEdges())
-            .tint(.white)
+            .tint(.primary)
             .toolbarBackground(.hidden, for: .navigationBar)
-            // Filled with a colour from the artwork, so these pages stay dark in light mode.
-            .toolbarColorScheme(.dark, for: .navigationBar)
-            .environment(\.colorScheme, .dark)
+            .modifier(DarkScheme(enabled: alwaysDark))
+    }
+}
+
+/// Keeps pages filled with a cover's colour dark in light mode.
+private struct DarkScheme: ViewModifier {
+    let enabled: Bool
+    func body(content: Content) -> some View {
+        if enabled {
+            content.toolbarColorScheme(.dark, for: .navigationBar).environment(\.colorScheme, .dark)
+        } else {
+            content
+        }
+    }
+}
+
+/// Applies `CoverPageBackground` only to pages that show the cover as a card.
+private struct CoverBackground: ViewModifier {
+    let enabled: Bool
+    let id: String?
+    func body(content: Content) -> some View {
+        if enabled { content.modifier(CoverPageBackground(id: id)) } else { content }
     }
 }
 
@@ -155,12 +174,12 @@ struct CoverHeaderView: View {
     }
 }
 
-/// Fills a page with a colour taken from its artwork, as Apple Music does.
+/// Fills an album or playlist page with a colour taken from its cover, as Apple Music does.
 struct CoverPageBackground: ViewModifier {
     @Environment(AppStore.self) private var store
     @Environment(\.appTheme) private var theme
     let id: String?
-    @Binding var color: Color?
+    @State private var color: Color?
 
     func body(content: Content) -> some View {
         content
