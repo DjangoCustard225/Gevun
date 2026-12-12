@@ -128,12 +128,16 @@ extension View {
     }
 }
 
-/// Keeps pages filled with a cover's colour dark in light mode.
+/// Keeps pages filled with a cover's colour dark in light mode, with the tab bar left light.
 private struct DarkScheme: ViewModifier {
     let enabled: Bool
+    /// The app's appearance, read from above this page's own dark override.
+    @Environment(\.colorScheme) private var appearance
+
     func body(content: Content) -> some View {
         if enabled {
             content.toolbarColorScheme(.dark, for: .navigationBar).environment(\.colorScheme, .dark)
+                .toolbarColorScheme(appearance == .light ? .light : nil, for: .tabBar)
         } else {
             content
         }
