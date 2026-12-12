@@ -1,9 +1,10 @@
 import SwiftUI
 
 struct ArtworkHeaderView: View {
-    @Environment(\.appTheme) private var theme
     @Environment(\.displayScale) private var displayScale
     let id: String?
+    /// The colour the artwork fades into.
+    let fade: Color
 
     var body: some View {
         GeometryReader { proxy in
@@ -14,7 +15,7 @@ struct ArtworkHeaderView: View {
             let side = width + pull + 2 * overlap
             let extensionHeight: CGFloat = 140
             ZStack(alignment: .top) {
-                // Continue the artwork's colors beneath the title before fading into OLED black.
+                // Continue the artwork's colors beneath the title before fading into the page colour.
                 artwork.frame(width: side, height: side)
                     .scaleEffect(x: 1.12, y: 1 + (extensionHeight + 64) / max(1, side), anchor: .top)
                     .blur(radius: 32)
@@ -45,9 +46,9 @@ struct ArtworkHeaderView: View {
                     stops: [
                         .init(color: .clear, location: 0),
                         .init(color: .clear, location: 0.48),
-                        .init(color: theme.background.opacity(0.15), location: 0.65),
-                        .init(color: theme.background.opacity(0.7), location: 0.85),
-                        .init(color: theme.background, location: 1),
+                        .init(color: fade.opacity(0.15), location: 0.65),
+                        .init(color: fade.opacity(0.7), location: 0.85),
+                        .init(color: fade, location: 1),
                     ],
                     startPoint: .top, endPoint: .bottom
                 )
@@ -80,29 +81,23 @@ struct ArtworkScrollEdges: ViewModifier {
 }
 
 /// The scaffold shared by album, artist and playlist pages, with the page's heading and content below
-/// the cover and a transparent navigation bar above. Artist pages show a full-bleed photo that stretches
-/// on pull; album and playlist pages show the cover as a card on a page coloured from it.
+/// the cover and a transparent navigation bar above. The page takes its colour from the artwork.
+/// Artist pages show a full-bleed photo that stretches on pull; album and playlist pages show the cover
+/// as a card.
 struct ArtworkPage<Header: View, Content: View>: View {
     let coverArt: String?
     var coverCard = false
     @ViewBuilder var header: Header
     @ViewBuilder var content: Content
+    @State private var color: Color?
 
     var body: some View {
-        if coverCard {
-            scroll.modifier(CoverPageBackground(id: coverArt)).artworkPage()
-        } else {
-            scroll.artworkPage()
-        }
-    }
-
-    private var scroll: some View {
         ScrollView {
             VStack(spacing: 0) {
                 if coverCard {
                     CoverHeaderView(id: coverArt)
                 } else {
-                    ArtworkHeaderView(id: coverArt)
+                    ArtworkHeaderView(id: coverArt, fade: color ?? .black)
                 }
                 VStack(spacing: 24) {
                     if coverCard {
@@ -116,6 +111,8 @@ struct ArtworkPage<Header: View, Content: View>: View {
             }.frame(maxWidth: 640).frame(maxWidth: .infinity)
                 .background { NativeScrollToTop().frame(width: 0, height: 0) }
         }
+        .modifier(CoverPageBackground(id: coverArt, color: $color))
+        .artworkPage()
     }
 }
 
@@ -127,6 +124,10 @@ extension View {
             .modifier(ArtworkScrollEdges())
             .tint(.white)
             .toolbarBackground(.hidden, for: .navigationBar)
+            // Filled with a colour from the artwork, so these pages stay dark in light mode.
+            // The tab bar too, or its selected tab is black on the dark page in light mode.
+            .toolbarColorScheme(.dark, for: .navigationBar, .tabBar)
+            .environment(\.colorScheme, .dark)
     }
 }
 
@@ -155,12 +156,12 @@ struct CoverHeaderView: View {
     }
 }
 
-/// Fills an album or playlist page with a colour taken from its cover, as Apple Music does.
+/// Fills a page with a colour taken from its artwork, as Apple Music does.
 struct CoverPageBackground: ViewModifier {
     @Environment(AppStore.self) private var store
     @Environment(\.appTheme) private var theme
     let id: String?
-    @State private var color: Color?
+    @Binding var color: Color?
 
     func body(content: Content) -> some View {
         content

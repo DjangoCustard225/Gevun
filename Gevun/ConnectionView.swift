@@ -102,7 +102,8 @@ struct ConnectionView: View {
                 }.frame(maxWidth: .infinity).padding(.vertical, 6)
             }
             .buttonStyle(.borderedProminent).buttonBorderShape(.roundedRectangle(radius: 16))
-            .foregroundStyle(theme.background)
+            // A disabled button is pale in light mode, where white text would disappear.
+            .foregroundStyle(busy || !canContinue(field) ? theme.secondary : theme.background)
             .disabled(busy || !canContinue(field))
             .frame(maxWidth: 520).padding(16).frame(maxWidth: .infinity)
         }

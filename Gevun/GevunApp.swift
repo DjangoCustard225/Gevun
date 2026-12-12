@@ -5,6 +5,7 @@ import GevunCore
 struct GevunApp: App {
     @UIApplicationDelegateAdaptor(DownloadAppDelegate.self) private var delegate
     @State private var store = AppStore()
+    @AppStorage(PreferenceKey.appearance) private var appearance = AppearanceMode.dark
     var body: some Scene {
         WindowGroup {
             RootView()
@@ -12,7 +13,8 @@ struct GevunApp: App {
                 .environmentObject(store.player)
                 .environment(store.player.interface)
                 .environment(store.appearance)
-                .preferredColorScheme(.dark)
+                .onAppear { appearance.apply() }
+                .onChange(of: appearance) { _, mode in mode.apply() }
                 // No scroll bars anywhere; sheets and pushed pages inherit this.
                 .scrollIndicators(.hidden)
         }
@@ -51,7 +53,7 @@ struct RootView: View {
             }
             .noticeAlert()
             .environment(\.appTheme, appearance.theme.oled)
-            .tint(appearance.theme.accent)
+            .tint(appearance.theme.oled.accent)
             // Song menus inside the player's queue sheet present their own prompt.
             .newPlaylistPrompt(isActive: !interface.expanded)
             // Runs whenever the server becomes reachable: loads playlists for song menus if they

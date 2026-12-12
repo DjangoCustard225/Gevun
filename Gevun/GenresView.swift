@@ -24,7 +24,7 @@ struct GenresView: View {
                         GenreAlbumsView(genre: genre.value)
                     } label: {
                         HStack {
-                            Text(genre.value).font(.body).foregroundStyle(.white).lineLimit(1)
+                            Text(genre.value).font(.body).foregroundStyle(.primary).lineLimit(1)
                             Spacer()
                             if let count = genre.albumCount {
                                 Text(count.counted("album")).font(.subheadline).foregroundStyle(theme.secondary)

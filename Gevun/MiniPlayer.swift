@@ -18,7 +18,7 @@ struct MiniPlayer: View {
                         ArtworkView(id: song.coverArt, size: 128, cornerRadius: Theme.playerArtworkCornerRadius)
                             .frame(width: 40, height: 40)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(song.title).font(.subheadline.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
+                            Text(song.title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary).lineLimit(1)
                             Text(interface.error == nil ? song.artistName : "Playback needs attention")
                                 .font(.caption2).foregroundStyle(theme.secondary).lineLimit(1)
                         }.frame(maxWidth: .infinity, alignment: .leading)
@@ -36,14 +36,14 @@ struct MiniPlayer: View {
                             Image(systemName: interface.isPlaying ? "pause.fill" : "play.fill").font(.title3)
                         }
                     }.frame(width: 44, height: 44)
-                }.buttonStyle(.plain).foregroundStyle(.white).accessibilityLabel(
+                }.buttonStyle(.plain).foregroundStyle(.primary).accessibilityLabel(
                     interface.isPlaying || interface.buffering ? "Pause" : "Play")
                 Button {
                     player.next()
                 } label: {
                     Image(systemName: "forward.fill").font(.title3).frame(width: 44, height: 44)
                 }
-                .buttonStyle(.plain).foregroundStyle(.white).accessibilityLabel("Next track")
+                .buttonStyle(.plain).foregroundStyle(.primary).accessibilityLabel("Next track")
             }.padding(.leading, 14).padding(.trailing, 8).padding(.vertical, 4)
                 .transaction { transaction in
                     transaction.animation = nil

@@ -4,6 +4,7 @@ import GevunCore
 /// Every `UserDefaults` key the app uses, so stored names live in one place and can't drift apart.
 enum PreferenceKey {
     static let activeInstance = "activeInstance"
+    static let appearance = "appearance"
     static let scrobbleEnabled = "scrobbleEnabled"
     static let streamQualityWiFi = "streamQualityWiFi"
     static let streamQualityCellular = "streamQualityCellular"

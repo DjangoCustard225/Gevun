@@ -15,11 +15,21 @@ struct AppTheme {
     // Native switch thumbs stay light, so their tracks need a darker accent.
     var switchTint: Color { accent.mix(with: .black, by: 0.45) }
 
+    /// The library's pages: black in dark mode and white in light mode. Each colour follows the
+    /// colour scheme it's drawn in, so artwork pages and the player can stay dark.
     var oled: AppTheme {
         AppTheme(
-            background: .black, surface: Color(white: 0.055), elevated: Color(white: 0.095),
-            accent: accent, secondary: Color(white: 0.67), border: .white.opacity(0.08),
+            background: Self.adaptive(dark: .black, light: .white),
+            surface: Self.adaptive(dark: UIColor(white: 0.055, alpha: 1), light: UIColor(white: 0.955, alpha: 1)),
+            elevated: Self.adaptive(dark: UIColor(white: 0.095, alpha: 1), light: UIColor(white: 0.915, alpha: 1)),
+            accent: Self.adaptive(dark: .white, light: .black),
+            secondary: Self.adaptive(dark: UIColor(white: 0.67, alpha: 1), light: UIColor(white: 0.44, alpha: 1)),
+            border: Self.adaptive(dark: UIColor(white: 1, alpha: 0.08), light: UIColor(white: 0, alpha: 0.1)),
             playerPrimary: playerPrimary, playerSecondary: playerSecondary, usesOLEDBackground: true)
+    }
+
+    private static func adaptive(dark: UIColor, light: UIColor) -> Color {
+        Color(uiColor: UIColor { $0.userInterfaceStyle == .light ? light : dark })
     }
 
     /// For pages filled with a cover's colour: separators and secondary text are translucent white,
@@ -181,5 +191,36 @@ struct AppBackground: View {
             }
         }.ignoresSafeArea()
             .allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
+/// The look chosen in Settings. Gevun started out dark only, so dark is the default.
+enum AppearanceMode: String, CaseIterable, Identifiable {
+    case dark, light, system
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .dark: "Dark"
+        case .light: "Light"
+        case .system: "Automatic"
+        }
+    }
+    var interfaceStyle: UIUserInterfaceStyle {
+        switch self {
+        case .dark: .dark
+        case .light: .light
+        case .system: .unspecified
+        }
+    }
+
+    /// Applied to the app's window directly: `preferredColorScheme(nil)` doesn't reliably return to
+    /// the system setting after a fixed scheme, and sheets follow their window. The player's window
+    /// sits a level above and stays dark.
+    @MainActor func apply() {
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            for window in scene.windows where window.windowLevel == .normal {
+                window.overrideUserInterfaceStyle = interfaceStyle
+            }
+        }
     }
 }

@@ -82,7 +82,7 @@ struct LibraryHomeView: View {
                     RowDivider(inset: section == links.last ? 0 : 48)
                 }
                 if showsRecent {
-                    Text("Recently Added").font(.title2.weight(.bold)).foregroundStyle(.white)
+                    Text("Recently Added").font(.title2.weight(.bold)).foregroundStyle(.primary)
                         .accessibilityAddTraits(.isHeader)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.top, links.isEmpty ? 0 : 28).padding(.bottom, 14)
@@ -111,7 +111,7 @@ struct LibraryHomeView: View {
         } label: {
             HStack(spacing: 16) {
                 Image(systemName: section.symbol).font(.title3).foregroundStyle(theme.secondary).frame(width: 32)
-                Text(section.title).font(.title3).foregroundStyle(.white)
+                Text(section.title).font(.title3).foregroundStyle(.primary)
                 Spacer()
                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(theme.secondary)
             }

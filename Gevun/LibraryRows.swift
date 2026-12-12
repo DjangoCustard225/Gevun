@@ -26,7 +26,7 @@ struct PlayingIndicator: View {
                     Capsule()
                         .fill(
                             LinearGradient(
-                                colors: [.white.opacity(0.9), theme.playerPrimary.mix(with: .white, by: 0.15)],
+                                colors: [Color.primary.opacity(0.9), theme.playerPrimary.mix(with: .white, by: 0.15)],
                                 startPoint: .top, endPoint: .bottom)
                         )
                         // At rest a bar is as tall as it is wide: a dot.
@@ -83,7 +83,7 @@ struct SongRow: View {
                     ArtworkView(id: song.coverArt, size: 192).frame(width: 56, height: 56)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(song.title).font(.subheadline.weight(.medium)).foregroundStyle(
-                            interface.currentID == song.id ? theme.accent : .white
+                            interface.currentID == song.id ? theme.accent : .primary
                         ).lineLimit(2)
                         Text(song.artistName).font(.caption).foregroundStyle(theme.secondary).lineLimit(1)
                     }.frame(maxWidth: .infinity, alignment: .leading)
@@ -132,7 +132,7 @@ struct ArtistRow: View {
         HStack(spacing: 10) {
             ArtworkView(id: artist.coverArt, size: 192, cornerRadius: 32)
                 .frame(width: 64, height: 64).clipShape(Circle())
-            Text(artist.name).font(.headline).foregroundStyle(.white)
+            Text(artist.name).font(.headline).foregroundStyle(.primary)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }.padding(.vertical, 4).contentShape(Rectangle())
     }

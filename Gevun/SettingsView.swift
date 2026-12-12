@@ -5,6 +5,7 @@ struct SettingsView: View {
     @Environment(\.appTheme) private var theme
     @Environment(AppStore.self) private var store
     @AppStorage(PreferenceKey.scrobbleEnabled) private var scrobble = false
+    @AppStorage(PreferenceKey.appearance) private var appearance = AppearanceMode.dark
     @AppStorage(PreferenceKey.streamQualityWiFi) private var wifiQuality = PlaybackSettings.defaultQuality
     @AppStorage(PreferenceKey.streamQualityCellular) private var cellularQuality = PlaybackSettings.defaultQuality
     @State private var editing: Instance?
@@ -25,7 +26,7 @@ struct SettingsView: View {
                                 )
                                 .foregroundStyle(instance.id == store.activeID ? theme.accent : theme.secondary)
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text(instance.name).font(.headline).foregroundStyle(.white)
+                                    Text(instance.name).font(.headline).foregroundStyle(.primary)
                                     Text(instance.url.host ?? "").font(.caption).foregroundStyle(theme.secondary)
                                 }.frame(maxWidth: .infinity, alignment: .leading)
                             }
@@ -58,6 +59,13 @@ struct SettingsView: View {
                 Text("Lower qualities are converted by your server. Downloads always play from the device.")
             }
             .listRowBackground(theme.surface)
+
+            Section("Appearance") {
+                Picker("Appearance", selection: $appearance) {
+                    ForEach(AppearanceMode.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented).labelsHidden()
+            }.listRowBackground(theme.surface)
 
             Section {
                 NavigationLink {

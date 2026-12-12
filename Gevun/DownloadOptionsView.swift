@@ -144,9 +144,10 @@ struct DownloadOptionsView: View {
                 }
             }
         }
-        .preferredColorScheme(.dark)
-        .tint(.white)
+        .tint(.primary)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+        // Solid, since the default glass turns muddy over an album's colour in light mode.
+        .presentationBackground(Color(uiColor: .systemGroupedBackground))
     }
 }

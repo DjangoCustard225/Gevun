@@ -35,7 +35,7 @@ struct DownloadedSongRow: View {
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(copy.song.title).font(.subheadline.weight(.semibold))
-                            .foregroundStyle(isCurrent ? theme.accent : .white).lineLimit(2)
+                            .foregroundStyle(isCurrent ? theme.accent : .primary).lineLimit(2)
                         Text([copy.song.artistName, copy.song.album].compactMap { $0 }.joined(separator: " · "))
                             .font(.caption).foregroundStyle(theme.secondary).lineLimit(1)
                         Text(

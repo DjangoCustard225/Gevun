@@ -69,12 +69,12 @@ private struct ArtworkPlaceholder: View {
                 with: .linearGradient(
                     Gradient(colors: [theme.elevated, theme.surface]), startPoint: .zero,
                     endPoint: CGPoint(x: size.width, y: size.height)))
-            context.stroke(circle(side * 0.72), with: .color(.white.opacity(0.06)), lineWidth: side * 0.10)
-            context.stroke(circle(side * 0.54), with: .color(.white.opacity(0.10)), lineWidth: 1)
+            context.stroke(circle(side * 0.72), with: .color(.primary.opacity(0.06)), lineWidth: side * 0.10)
+            context.stroke(circle(side * 0.54), with: .color(.primary.opacity(0.10)), lineWidth: 1)
             context.fill(circle(side * 0.30), with: .color(.black.opacity(0.35)))
             let note = context.resolve(
                 Text(Image(systemName: "music.note")).font(.system(size: max(1, side * 0.14), weight: .medium))
-                    .foregroundStyle(.white.opacity(0.65)))
+                    .foregroundStyle(.primary.opacity(0.65)))
             context.draw(note, at: center, anchor: .center)
         }
     }
