@@ -6,6 +6,20 @@ struct GevunApp: App {
     @UIApplicationDelegateAdaptor(DownloadAppDelegate.self) private var delegate
     @State private var store = AppStore()
     @AppStorage(PreferenceKey.appearance) private var appearance = AppearanceMode.dark
+    /// The tab bar's glass turns dark over dark pages by itself, fading as they slide under it. A
+    /// SwiftUI tint doesn't follow it, so the selected tab takes the label colour from UIKit, which does.
+    init() {
+        let bar = UITabBarAppearance()
+        for layout in [
+            bar.stackedLayoutAppearance, bar.inlineLayoutAppearance, bar.compactInlineLayoutAppearance,
+        ] {
+            layout.selected.iconColor = .label
+            layout.selected.titleTextAttributes = [.foregroundColor: UIColor.label]
+        }
+        UITabBar.appearance().standardAppearance = bar
+        UITabBar.appearance().scrollEdgeAppearance = bar
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()

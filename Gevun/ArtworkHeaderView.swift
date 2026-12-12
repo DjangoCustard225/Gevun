@@ -125,8 +125,7 @@ extension View {
             .tint(.white)
             .toolbarBackground(.hidden, for: .navigationBar)
             // Filled with a colour from the artwork, so these pages stay dark in light mode.
-            // The tab bar too, or its selected tab is black on the dark page in light mode.
-            .toolbarColorScheme(.dark, for: .navigationBar, .tabBar)
+            .toolbarColorScheme(.dark, for: .navigationBar)
             .environment(\.colorScheme, .dark)
     }
 }
