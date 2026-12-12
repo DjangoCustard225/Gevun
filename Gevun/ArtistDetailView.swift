@@ -165,7 +165,7 @@ struct ArtistDetailView: View {
 
     private var topSongPages: some View {
         let pages = stride(from: 0, to: topSongs.count, by: 5).map { $0..<min($0 + 5, topSongs.count) }
-        return VStack(spacing: 10) {
+        return VStack(spacing: 6) {
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: 40) {
                     ForEach(pages.indices, id: \.self) { page in
@@ -189,19 +189,15 @@ struct ArtistDetailView: View {
         }
     }
 
-    /// One dot per Top Songs page, the current one filled; tapping a dot turns to its page.
+    /// One dot per Top Songs page, the current one stretched into a short bar. Swiping turns pages;
+    /// VoiceOver can adjust the dots directly.
     private func pageDots(count: Int) -> some View {
         let current = topSongsPage ?? 0
-        return HStack(spacing: 8) {
+        return HStack(spacing: 5) {
             ForEach(0..<count, id: \.self) { page in
-                Button {
-                    withAnimation { topSongsPage = page }
-                } label: {
-                    Circle().fill(page == current ? Color.primary : theme.secondary.opacity(0.5))
-                        .frame(width: 7, height: 7)
-                        .frame(width: 16, height: 24).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
+                Capsule()
+                    .fill(page == current ? Color.primary.opacity(0.8) : theme.secondary.opacity(0.35))
+                    .frame(width: page == current ? 16 : 6, height: 6)
             }
         }
         .frame(maxWidth: .infinity)
