@@ -91,7 +91,10 @@ struct FloatingPlayer: View {
                 }.accessibilityLabel("Now playing: \(song.title) by \(song.artistName). Open player")
                     .accessibilityIdentifier("mini-player")
                     .padding(.horizontal, 8)
-                menu(for: song)
+                SongMenu(song: song) {
+                    SongPageActions(song: song) { store.pageRequest = $0 }
+                    SongActions(song: song)
+                }
                 button("quote.bubble", label: "Lyrics", small: true, on: true) { open(.lyrics) }
                 button("list.bullet", label: "Queue", small: true, on: true) { open(.queue) }
             }
@@ -103,16 +106,6 @@ struct FloatingPlayer: View {
             .transaction { $0.animation = nil }
             .sharePresentation()
         }
-    }
-
-    private func menu(for song: Song) -> some View {
-        Menu {
-            SongPageActions(song: song) { store.pageRequest = $0 }
-            SongActions(song: song)
-        } label: {
-            Image(systemName: "ellipsis").font(.body).foregroundStyle(theme.secondary).frame(width: 36, height: 44)
-                .contentShape(Rectangle())
-        }.accessibilityLabel("Actions for \(song.title)")
     }
 
     private func open(_ panel: PlayerPanel) {

@@ -95,11 +95,7 @@ struct AlbumDetailView: View {
     private func heading(_ alignment: HorizontalAlignment) -> some View {
         // Spaced and sized like Apple Music's album header.
         VStack(alignment: alignment, spacing: 0) {
-            Text(displayedAlbum.name)
-                .font(alignment == .leading ? .largeTitle.weight(.bold) : .title2.weight(.bold)).foregroundStyle(
-                    .primary
-                )
-                .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+            Text(displayedAlbum.name).collectionTitle(alignment)
             if let artist {
                 NavigationLink(value: LibraryPage.artist(artist)) {
                     Text(displayedAlbum.artistName).font(.title3).foregroundStyle(.primary.opacity(0.9))
@@ -220,12 +216,7 @@ struct AlbumTrackRow: View {
                     // 54-point rows, as in Apple Music.
                 }.frame(minHeight: 46).contentShape(Rectangle()).padding(.vertical, 4)
             }.buttonStyle(.plain)
-            Menu {
-                SongActions(song: song, remove: remove)
-            } label: {
-                Image(systemName: "ellipsis").font(.body).foregroundStyle(theme.secondary)
-                    .frame(width: 36, height: 44).contentShape(Rectangle())
-            }.accessibilityLabel("Actions for \(song.title)")
+            SongMenu(song: song) { SongActions(song: song, remove: remove) }
         }
     }
 }

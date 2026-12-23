@@ -166,11 +166,6 @@ public struct Favorites: Codable, Sendable {
     public let artist: [Artist]?
     public let album: [Album]?
     public let song: [Song]?
-    public init(artist: [Artist]? = nil, album: [Album]? = nil, song: [Song]? = nil) {
-        self.artist = artist
-        self.album = album
-        self.song = song
-    }
 }
 
 public struct SearchResults: Codable, Sendable {

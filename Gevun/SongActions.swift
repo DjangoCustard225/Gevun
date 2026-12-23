@@ -39,6 +39,21 @@ struct SongActions: View {
     }
 }
 
+/// The "…" button beside a song, opening a menu with `actions`.
+struct SongMenu<Actions: View>: View {
+    @Environment(\.appTheme) private var theme
+    let song: Song
+    @ViewBuilder var actions: Actions
+    var body: some View {
+        Menu {
+            actions
+        } label: {
+            Image(systemName: "ellipsis").font(.body).foregroundStyle(theme.secondary)
+                .frame(width: 36, height: 44).contentShape(Rectangle())
+        }.accessibilityLabel("Actions for \(song.title)")
+    }
+}
+
 /// "Go to Album" and "Go to Artist" for the playing song.
 struct SongPageActions: View {
     @Environment(AppStore.self) private var store

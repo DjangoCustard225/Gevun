@@ -40,6 +40,12 @@ struct CollectionHeader<Cover: View, Details: View, Compact: View>: View {
 }
 
 extension View {
+    /// Styles a page's title, larger beside the cover than below it.
+    func collectionTitle(_ alignment: HorizontalAlignment) -> some View {
+        font(alignment == .leading ? .largeTitle.weight(.bold) : .title2.weight(.bold)).foregroundStyle(.primary)
+            .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+    }
+
     /// Lines a page's heading up with its play buttons.
     func collectionHeading(_ alignment: HorizontalAlignment) -> some View {
         multilineTextAlignment(alignment == .leading ? .leading : .center)

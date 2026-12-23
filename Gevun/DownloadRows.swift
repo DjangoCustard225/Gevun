@@ -68,10 +68,7 @@ struct DownloadedSongRow: View {
 
     @ViewBuilder private var actions: some View {
         Section {
-            Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") {
-                store.player.add(copy.song, next: true)
-            }
-            Button("Add to queue", systemImage: "text.badge.plus") { store.player.add(copy.song, next: false) }
+            QueueActions(songs: [copy.song])
             AddToPlaylistMenu(songs: [copy.song])
         }
         Section {

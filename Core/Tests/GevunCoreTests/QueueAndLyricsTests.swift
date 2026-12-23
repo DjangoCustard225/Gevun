@@ -51,7 +51,7 @@ final class QueueAndLyricsTests: XCTestCase {
         queue.repeatMode = .off
         XCTAssertFalse(queue.advance())
         queue.repeatMode = .all; XCTAssertTrue(queue.advance()); XCTAssertEqual(queue.current?.id, "1")
-        queue.append(songs[2], next: true)
+        queue.append([songs[2]], next: true)
         XCTAssertTrue(queue.advance()); XCTAssertEqual(queue.current?.id, "3")
         queue.replace([])
         XCTAssertNil(queue.current)
@@ -76,7 +76,7 @@ final class QueueAndLyricsTests: XCTestCase {
         let extra = try JSONDecoder().decode(Song.self, from: Data(#"{"id":"4","title":"Four"}"#.utf8))
         var queue = PlaybackQueue()
         queue.replace(songs, startingAt: 0)
-        queue.append(extra, next: true)
+        queue.append([extra], next: true)
         XCTAssertEqual(queue.songs.map(\.id), ["1", "4", "2", "3"])
         queue.toggleShuffle()
         queue.toggleShuffle()
@@ -84,14 +84,14 @@ final class QueueAndLyricsTests: XCTestCase {
 
         queue.replace(songs, startingAt: 1)
         queue.toggleShuffle()
-        queue.append(extra, next: true)
+        queue.append([extra], next: true)
         XCTAssertEqual(queue.songs[1].id, "4")
         queue.toggleShuffle()
         XCTAssertEqual(queue.songs.map(\.id), ["1", "2", "4", "3"])
         XCTAssertEqual(queue.current?.id, "2")
 
         queue.toggleShuffle()
-        queue.append(extra, next: false)
+        queue.append([extra], next: false)
         queue.toggleShuffle()
         XCTAssertEqual(queue.songs.map(\.id), ["1", "2", "4", "3", "4"])
     }
@@ -165,20 +165,6 @@ final class QueueAndLyricsTests: XCTestCase {
         queue.moveUpcoming(from: 1, to: 2)
         queue.toggleShuffle()
         XCTAssertEqual(queue.songs.map(\.id), ["1", "2", "3"])
-    }
-
-    func testFollowingMatchesAutomaticAdvance() throws {
-        var queue = PlaybackQueue()
-        XCTAssertNil(queue.following)
-        queue.replace(try decodeSongs(), startingAt: 1)
-        XCTAssertEqual(queue.following?.id, "3")
-        queue.select(2)
-        XCTAssertNil(queue.following)
-        queue.repeatMode = .all
-        XCTAssertEqual(queue.following?.id, "1")
-        queue.repeatMode = .one
-        XCTAssertEqual(queue.following?.id, "3")
-        XCTAssertEqual(queue.index, 2)
     }
 
     func testSavedQueuesKeepShuffleAndOldOnesStillOpen() throws {

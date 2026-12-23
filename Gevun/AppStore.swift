@@ -48,7 +48,8 @@ final class AppStore {
     @ObservationIgnored private var songOffset = 0
     @ObservationIgnored private var loadedAlbumOrder: AlbumOrder?
     @ObservationIgnored private var playlistsToken = UUID()
-    @ObservationIgnored private var recentAlbumsKey: String?
+    /// The session `recentAlbums` was last loaded in.
+    @ObservationIgnored private var recentAlbumsSession: UUID?
     /// False until this session's saved lists have been read, so nothing overwrites them with empty ones.
     @ObservationIgnored private var snapshotReady = false
 
@@ -272,13 +273,13 @@ final class AppStore {
     /// Fetches once per server session (and again after reconnecting) unless `force` is set.
     func loadRecentAlbums(force: Bool = false) async {
         guard let api, downloads.connected else { return }
-        let key = "\(sessionID)"
-        if !force && recentAlbumsKey == key { return }
+        let session = sessionID
+        if !force && recentAlbumsSession == session { return }
         guard let page = try? await api.albums(type: AlbumOrder.newest.rawValue, size: 40),
             self.api === api, !Task.isCancelled
         else { return }
         recentAlbums = page
-        recentAlbumsKey = key
+        recentAlbumsSession = session
         saveSnapshot()
     }
 
@@ -381,7 +382,7 @@ final class AppStore {
         }
     }
 
-    func createPlaylist(name: String, songs: [Song] = []) async {
+    func createPlaylist(name: String, songs: [Song]) async {
         await changePlaylists { try await $0.createPlaylist(name: name, songIDs: songs.map(\.id)) }
     }
 
@@ -450,14 +451,21 @@ final class AppStore {
 
     func setKeepsDownloaded(_ keep: Bool, _ playlist: Playlist, songs: [Song]) {
         guard let namespace = downloadNamespace else { return }
-        if keep { offlinePlaylistIDs.insert(playlist.id) } else { offlinePlaylistIDs.remove(playlist.id) }
+        guard keep else { return forgetOfflinePlaylist(playlist.id, namespace: namespace) }
+        offlinePlaylistIDs.insert(playlist.id)
+        saveOfflinePlaylistIDs(namespace)
+        syncOfflinePlaylist(playlist.id, songs: songs)
+    }
+
+    /// Stops keeping a playlist. Downloaded songs stay; only the saved song list goes.
+    private func forgetOfflinePlaylist(_ id: String, namespace: String) {
+        offlinePlaylistIDs.remove(id)
+        saveOfflinePlaylistIDs(namespace)
+        Task { await ServerCache.shared.remove(name: "playlist-" + id, namespace: namespace) }
+    }
+
+    private func saveOfflinePlaylistIDs(_ namespace: String) {
         UserDefaults.standard.set(Array(offlinePlaylistIDs), forKey: PreferenceKey.offlinePlaylists(namespace))
-        if keep {
-            syncOfflinePlaylist(playlist.id, songs: songs)
-        } else {
-            // Downloaded songs stay; only the saved song list goes.
-            Task { await ServerCache.shared.remove(name: "playlist-" + playlist.id, namespace: namespace) }
-        }
     }
 
     /// Saves a kept playlist's song list for offline use and downloads any songs not yet on the device.
@@ -486,10 +494,7 @@ final class AppStore {
             } catch GevunError.notFound {
                 // Deleted on another device: stop keeping it.
                 guard self.api === api, let namespace = downloadNamespace else { return }
-                offlinePlaylistIDs.remove(id)
-                UserDefaults.standard.set(
-                    Array(offlinePlaylistIDs), forKey: PreferenceKey.offlinePlaylists(namespace))
-                Task { await ServerCache.shared.remove(name: "playlist-" + id, namespace: namespace) }
+                forgetOfflinePlaylist(id, namespace: namespace)
             } catch {
                 continue
             }

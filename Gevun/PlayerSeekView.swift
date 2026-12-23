@@ -53,7 +53,6 @@ struct PlayerSeekView: View {
                 scrubPlaybackID = nil
             }
     }
-
 }
 
 private struct MinimalSeekSlider: UIViewRepresentable {

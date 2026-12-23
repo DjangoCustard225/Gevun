@@ -2,6 +2,19 @@ import Foundation
 import XCTest
 @testable import GevunCore
 
+extension DownloadLibrary {
+    /// Queues one song, returning its job or nil when it was skipped.
+    @discardableResult fileprivate mutating func enqueue(
+        _ song: Song, namespace: String, quality: DownloadQuality
+    ) -> UUID? { enqueue([song], namespace: namespace, quality: quality).first }
+}
+
+extension DownloadBatchStatus {
+    fileprivate init(library: DownloadLibrary, songs: [Song], namespace: String, quality: DownloadQuality) {
+        self.init(jobs: library.jobs, copies: library.copies, songs: songs, namespace: namespace, quality: quality)
+    }
+}
+
 final class DownloadTests: XCTestCase {
     private func song(_ id: String = "track", album: String = "album") throws -> Song {
         try JSONDecoder().decode(

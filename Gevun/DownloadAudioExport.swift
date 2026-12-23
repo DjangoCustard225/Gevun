@@ -19,38 +19,23 @@ enum DownloadAudioExport {
         progress: @escaping @MainActor @Sendable (Int) -> Void
     ) async throws -> [URL] {
         var results = [URL?](repeating: nil, count: items.count)
-        // Enough to overlap file reads with tagging, without many large files in flight at once.
-        let width = min(3, items.count)
         try await withThrowingTaskGroup(of: (Int, URL?).self) { group in
-            var next = 0
-            var finished = 0
-            while next < width {
-                let index = next
+            var waiting = items.enumerated().makeIterator()
+            func startNext() {
+                guard let (index, item) = waiting.next() else { return }
                 group.addTask {
-                    (
-                        index,
-                        try? await prepare(
-                            items[index].source, filename: items[index].filename, in: directory, api: api)
-                    )
+                    (index, try? await prepare(item.source, filename: item.filename, in: directory, api: api))
                 }
-                next += 1
             }
+            // Enough to overlap file reads with tagging, without many large files in flight at once.
+            for _ in 0..<3 { startNext() }
+            var finished = 0
             while let (index, url) = try await group.next() {
                 try Task.checkCancellation()
                 results[index] = url
                 finished += 1
                 await progress(finished)
-                if next < items.count {
-                    let index = next
-                    group.addTask {
-                        (
-                            index,
-                            try? await prepare(
-                                items[index].source, filename: items[index].filename, in: directory, api: api)
-                        )
-                    }
-                    next += 1
-                }
+                startNext()
             }
         }
         try Task.checkCancellation()
@@ -123,7 +108,7 @@ enum DownloadAudioExport {
         return directory
     }
 
-    /// Deletes export folders older than `age` seconds, or all of them when `age` is zero.
+    /// Deletes export folders older than `age` seconds.
     static func removeSessions(olderThan age: TimeInterval) {
         let expiry = Date().addingTimeInterval(-age)
         let folders =
@@ -131,19 +116,13 @@ enum DownloadAudioExport {
             ?? []
         for folder in folders {
             let created = (try? folder.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
-            if age <= 0 || created < expiry { try? FileManager.default.removeItem(at: folder) }
+            if created < expiry { try? FileManager.default.removeItem(at: folder) }
         }
     }
 
     /// An API with short timeouts, for filling in tags a single export is missing.
     static func makeAPI(for instance: Instance) -> NavidromeAPI {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = 5
-        configuration.timeoutIntervalForResource = 8
-        configuration.httpShouldSetCookies = false
-        configuration.urlCache = nil
-        let session = URLSession(configuration: configuration, delegate: SameOriginRedirects(), delegateQueue: nil)
-        return NavidromeAPI(instance: instance, session: session)
+        NavidromeAPI(instance: instance, session: .sameOrigin(requestTimeout: 5, resourceTimeout: 8))
     }
 
     private static let root = FileManager.default.temporaryDirectory.appendingPathComponent(

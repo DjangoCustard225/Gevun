@@ -45,7 +45,7 @@ enum DownloadValidation {
         let ext = fileExtension(of: job.song, quality: job.quality, prefix: prefix)
         let typed = file.deletingLastPathComponent().appendingPathComponent("\(job.id.uuidString).staged.\(ext)")
         if file != typed { try FileManager.default.moveItem(at: file, to: typed) }
-        let asset = AVURLAsset(url: typed, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+        let asset = AVURLAsset.precise(typed)
         guard try await asset.load(.isPlayable) else {
             throw DownloadFailure("This file can't play through the native player. Try downloading as MP3 or AAC.")
         }

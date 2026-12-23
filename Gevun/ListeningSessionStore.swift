@@ -17,7 +17,7 @@ final class ListeningSessionStore {
             if automatic {
                 initialFetchPending = true; startupRevision = player?.interactionRevision ?? 0; fetch()
             } else {
-                worker?.cancel(); pending = nil
+                pending = nil
             }
         }
     }

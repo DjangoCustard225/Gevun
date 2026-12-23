@@ -103,7 +103,6 @@ final class PlayerPresenterController: UIViewController {
             playerWindow = nil
         }
     }
-
 }
 
 @MainActor
@@ -220,7 +219,7 @@ private final class PlayerSurfaceController: UIViewController, UIGestureRecogniz
         case .began:
             pullOrigin = translation
             pullActive = true
-            motion.begin(overscroll: 0)
+            motion.begin()
         case .changed:
             guard pullActive else { return }
             motion.drag(by: translation - pullOrigin)
@@ -290,16 +289,6 @@ struct HostedPlayerView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var interface: PlaybackInterfaceState { store.player.interface }
     private var appearance: ArtworkAppearance { store.appearance }
-
-    init(
-        store: AppStore, safeAreaInsets: EdgeInsets, motion: PlayerDismissalMotion,
-        onClose: @escaping (CGFloat) -> Void
-    ) {
-        self.store = store
-        self.safeAreaInsets = safeAreaInsets
-        self.motion = motion
-        self.onClose = onClose
-    }
 
     var body: some View {
         NowPlayingView(safeAreaInsets: safeAreaInsets, motion: motion, onClose: onClose)

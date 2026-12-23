@@ -4,13 +4,13 @@
 
 Maintainer builds run in the private `Gevun-Build` repository. Actions are disabled on the public repository.
 
-Push the release commit to both repositories, then open **Gevun-Build → Actions → Build IPA → Run workflow**. The workflow uses GitHub's standard Xcode 27 Mac runner, checks formatting, and builds an unsigned device app. It doesn't run the core tests, so run them before pushing (see Checks).
+Push the release commit to both repositories, then open **Gevun-Build → Actions → Build IPA → Run workflow**. The workflow uses Xcode 27.1 on GitHub's standard Mac runner, checks formatting, and builds an unsigned device app. It doesn't run the core tests, so run them before pushing (see Checks).
 
 Download the **Gevun** artifact from the completed run and extract `Gevun.ipa`. Sign it with your sideloading tool before installing. Artifacts expire after seven days.
 
 ## Xcode
 
-Use Xcode 27 with Swift 6.4 or later. Open `Gevun.xcodeproj`, select your signing team and run the Gevun scheme.
+Use Xcode 27.1 or later, which the iPhone Duo layout needs. Open `Gevun.xcodeproj`, select your signing team and run the Gevun scheme.
 
 The app version and build number live in `Gevun/Info.plist`. The About screen reads the bundle version. Regenerate the Xcode project after changing the version or adding Swift files:
 

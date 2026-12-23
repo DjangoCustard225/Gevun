@@ -1,8 +1,7 @@
 import SwiftUI
 
-/// Shrinks a button slightly while it's pressed, over a faint circle.
+/// Shrinks a button slightly while it's pressed.
 struct PlayerButtonStyle: ButtonStyle {
-    var ring = true
     /// Runs as the finger lands, before the button's action.
     var onPress: (() -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -10,9 +9,6 @@ struct PlayerButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let pressed = configuration.isPressed
         configuration.label
-            .background {
-                if ring { Circle().fill(.white.opacity(pressed ? 0.14 : 0)).scaleEffect(pressed ? 1 : 1.15) }
-            }
             .scaleEffect(pressed && !reduceMotion ? 0.88 : 1)
             .animation(
                 pressed ? .easeOut(duration: 0.1) : .spring(response: 0.35, dampingFraction: 0.7), value: pressed
@@ -32,16 +28,14 @@ extension View {
                 .compositingGroup().opacity(on ? 1 : 0)
         }.animation(.easeOut(duration: 0.15), value: on)
     }
-}
 
-extension View {
     /// Fades a list out at its top while there's more of it above.
-    func topFade(_ isScrolled: Bool, height: CGFloat = 48) -> some View {
+    func topFade(_ isScrolled: Bool) -> some View {
         mask {
             VStack(spacing: 0) {
                 LinearGradient(
                     colors: [.black.opacity(isScrolled ? 0 : 1), .black], startPoint: .top, endPoint: .bottom
-                ).frame(height: height)
+                ).frame(height: 48)
                 Color.black
             }.animation(.easeOut(duration: 0.2), value: isScrolled)
         }

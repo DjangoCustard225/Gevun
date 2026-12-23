@@ -1,5 +1,4 @@
 import SwiftUI
-import GevunCore
 
 enum Theme {
     static let background = Color(red: 0.035, green: 0.045, blue: 0.05)
@@ -13,9 +12,7 @@ enum Theme {
 }
 
 extension View {
-    func pageBackground() -> some View {
-        modifier(PageBackground())
-    }
+    func pageBackground() -> some View { modifier(PageBackground()) }
 
     func readingWidth() -> some View { frame(maxWidth: 1000).frame(maxWidth: .infinity) }
 
@@ -47,7 +44,7 @@ private struct PageBackground: ViewModifier {
 
 /// The app icon artwork, shown in About Gevun.
 struct BrandMark: View {
-    var size: CGFloat = 64
+    let size: CGFloat
     var body: some View {
         Image("BrandMark").resizable().interpolation(.high)
             .frame(width: size, height: size)

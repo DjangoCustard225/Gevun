@@ -21,12 +21,6 @@ public struct PlaybackQueue: Codable, Sendable {
             self.index = 0
         }
     }
-    /// The song an automatic advance would play next, if any.
-    public var following: Song? {
-        var lookahead = self
-        return lookahead.advance(automatic: true) ? lookahead.current : nil
-    }
-
     public mutating func advance(automatic: Bool = false) -> Bool {
         guard !songs.isEmpty else { return false }
         if automatic && repeatMode == .one { return true }
@@ -54,7 +48,6 @@ public struct PlaybackQueue: Codable, Sendable {
     public mutating func select(_ index: Int) { if songs.indices.contains(index) { self.index = index } }
     /// The songs after the current one.
     public var upcoming: ArraySlice<Song> { songs.isEmpty ? [] : songs[(index + 1)...] }
-    public mutating func append(_ song: Song, next: Bool) { append([song], next: next) }
     /// Adds songs after the current one (`next`) or at the end, in the given order.
     public mutating func append(_ added: [Song], next: Bool) {
         guard !added.isEmpty else { return }

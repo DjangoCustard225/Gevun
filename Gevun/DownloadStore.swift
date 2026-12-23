@@ -107,15 +107,18 @@ final class DownloadStore {
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try directory.setResourceValues(values)
-        var library = DownloadLibrary()
-        let index = root.appendingPathComponent("library.json")
-        if FileManager.default.fileExists(atPath: index.path) {
-            library = try JSONDecoder().decode(DownloadLibrary.self, from: Data(contentsOf: index))
-        }
+        var library = try readIndex(root: root)
         // One look at the folder rather than one file check per saved song.
         let present = Set(try FileManager.default.contentsOfDirectory(atPath: root.path))
         library.copies.removeAll { !present.contains($0.filename) }
         return library
+    }
+
+    /// The saved index, or an empty one before anything has been downloaded.
+    private nonisolated static func readIndex(root: URL) throws -> DownloadLibrary {
+        let index = root.appendingPathComponent("library.json")
+        guard FileManager.default.fileExists(atPath: index.path) else { return DownloadLibrary() }
+        return try JSONDecoder().decode(DownloadLibrary.self, from: Data(contentsOf: index))
     }
 
     private func finishLoading(_ result: Result<DownloadLibrary, any Error>) {
@@ -529,10 +532,7 @@ final class DownloadStore {
     func retryStorage() {
         guard storageError != nil else { return }
         do {
-            let index = root.appendingPathComponent("library.json")
-            library =
-                FileManager.default.fileExists(atPath: index.path)
-                ? try JSONDecoder().decode(DownloadLibrary.self, from: Data(contentsOf: index)) : DownloadLibrary()
+            library = try Self.readIndex(root: root)
             committedLibrary = library
             storageError = nil
             configure(instances: Array(instances.values))

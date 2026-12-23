@@ -20,24 +20,6 @@ public struct Playlist: Codable, Identifiable, Hashable, Sendable {
         case isPublic = "public"
     }
 
-    public init(
-        id: String, name: String, comment: String? = nil, owner: String? = nil, isPublic: Bool? = nil,
-        songCount: Int? = nil, duration: Int? = nil, coverArt: String? = nil, changed: String? = nil,
-        readonly: Bool? = nil, entry: [Song]? = nil
-    ) {
-        self.id = id
-        self.name = name
-        self.comment = comment
-        self.owner = owner
-        self.isPublic = isPublic
-        self.songCount = songCount
-        self.duration = duration
-        self.coverArt = coverArt
-        self.changed = changed
-        self.readonly = readonly
-        self.entry = entry
-    }
-
     public var songs: [Song] { entry ?? [] }
 
     /// Only the owner can change a playlist, and never a smart playlist.

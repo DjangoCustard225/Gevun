@@ -1,7 +1,7 @@
 import SwiftUI
 import GevunCore
 
-/// Laid out like `AlbumDetailView`: full-bleed cover, centered heading, play button, numbered tracks.
+/// Laid out like `AlbumDetailView`: cover card, heading, play buttons, numbered tracks.
 struct PlaylistDetailView: View {
     @Environment(\.appTheme) private var theme
     @Environment(AppStore.self) private var store
@@ -74,9 +74,7 @@ struct PlaylistDetailView: View {
 
     private func heading(_ alignment: HorizontalAlignment) -> some View {
         VStack(alignment: alignment, spacing: 10) {
-            Text(shown.name).font(alignment == .leading ? .largeTitle.weight(.bold) : .title2.weight(.bold))
-                .foregroundStyle(.primary)
-                .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+            Text(shown.name).collectionTitle(alignment)
             if !caption.isEmpty {
                 Text(caption).font(.footnote.weight(.semibold)).foregroundStyle(.primary.opacity(0.6))
             }
@@ -121,8 +119,7 @@ struct PlaylistDetailView: View {
     private var actions: some View {
         Menu {
             Section {
-                Button("Play", systemImage: "play.fill") { player.start(songs) }
-                Button("Shuffle", systemImage: "shuffle") { player.start(songs, shuffle: true) }
+                PlayActions(songs: songs)
                 QueueActions(songs: songs)
             }.disabled(songs.isEmpty)
             Section {

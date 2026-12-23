@@ -35,17 +35,19 @@ final class UpcomingSong {
     }
 }
 
+extension AVURLAsset {
+    /// An asset that reads the file closely enough to give its exact length and seek to exact times.
+    static func precise(_ url: URL) -> AVURLAsset {
+        AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+    }
+}
+
 /// Saves a stream to a temporary file shortly before it plays, so a crossfade can be fitted to the music
 /// and never waits on the server. The song then plays from that file, so nothing is transferred twice.
 enum StreamFiles {
     private static let folder = FileManager.default.temporaryDirectory.appendingPathComponent(
         "UpNext", isDirectory: true)
-    private static let session: URLSession = {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.httpShouldSetCookies = false
-        configuration.urlCache = nil
-        return URLSession(configuration: configuration, delegate: SameOriginRedirects(), delegateQueue: nil)
-    }()
+    private static let session = URLSession.sameOrigin()
 
     /// Nil when the server didn't send a whole song that iOS can play.
     static func fetch(_ song: Song, quality: DownloadQuality, api: NavidromeAPI) async -> URL? {
@@ -65,8 +67,7 @@ enum StreamFiles {
         try? manager.createDirectory(at: folder, withIntermediateDirectories: true)
         guard (try? manager.moveItem(at: download, to: file)) != nil else { return nil }
         let (playable, duration) =
-            (try? await AVURLAsset(url: file, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
-                .load(.isPlayable, .duration)) ?? (false, .zero)
+            (try? await AVURLAsset.precise(file).load(.isPlayable, .duration)) ?? (false, .zero)
         let expected = Double(song.duration ?? 0)
         guard !Task.isCancelled, playable, duration.seconds > 0,
             duration.seconds + max(3, expected * 0.02) >= expected

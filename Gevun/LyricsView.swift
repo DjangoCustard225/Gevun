@@ -67,7 +67,7 @@ struct LyricsView: View {
     let model: LyricsModel
     /// The lyrics keep their place in the song behind the artwork too, so opening them has nothing left to
     /// lay out or scroll. They only animate while they show.
-    var isVisible = true
+    let isVisible: Bool
     @Environment(AppStore.self) private var store
     @State private var isScrolled = false
 

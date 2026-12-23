@@ -116,10 +116,6 @@ public struct DownloadBatchStatus: Sendable {
     public let totalCount: Int
     public var isComplete: Bool { totalCount > 0 && savedCount == totalCount }
 
-    public init(library: DownloadLibrary, songs: [Song], namespace: String, quality: DownloadQuality) {
-        self.init(jobs: library.jobs, copies: library.copies, songs: songs, namespace: namespace, quality: quality)
-    }
-
     public init(
         jobs: [DownloadJob], copies: [OfflineSong], songs: [Song], namespace: String, quality: DownloadQuality
     ) {
@@ -152,18 +148,6 @@ public struct DownloadLibrary: Codable, Sendable {
     public var albums: [OfflineAlbum] = []
     public var preferences: [String: DownloadQuality] = [:]
     public init() {}
-
-    @discardableResult public mutating func enqueue(
-        _ song: Song, namespace: String, quality: DownloadQuality
-    ) -> UUID? {
-        let key = DownloadKey(namespace: namespace, songID: song.id)
-        guard !jobs.contains(where: { $0.key == key }),
-            !copies.contains(where: { $0.key == key && $0.quality == quality })
-        else { return nil }
-        let job = DownloadJob(key: key, song: song, quality: quality)
-        jobs.append(job)
-        return job.id
-    }
 
     /// Queues many songs at once, skipping ones already queued or saved in this quality. Checks each
     /// song against lookup tables built once, so queueing a large playlist stays quick.

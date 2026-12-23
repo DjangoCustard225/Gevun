@@ -67,7 +67,6 @@ struct ArtworkHeaderView: View {
     private var artwork: some View {
         ArtworkView(id: id, size: 1200, cornerRadius: 0)
     }
-
 }
 
 struct ArtworkScrollEdges: ViewModifier {
@@ -227,20 +226,8 @@ enum CoverColor {
     /// the artwork sits on, darkened the way Apple Music does. Vivid edges keep more of their
     /// colour (a navy stays navy); pale or white edges become a dark slate; a black edge stays black.
     static func page(from image: UIImage) -> Color? {
-        guard let source = image.cgImage else { return nil }
         let side = 24
-        var pixels = [UInt8](repeating: 0, count: side * side * 4)
-        let drawn = pixels.withUnsafeMutableBytes { bytes -> Bool in
-            guard
-                let context = CGContext(
-                    data: bytes.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
-                    space: CGColorSpaceCreateDeviceRGB(),
-                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)
-            else { return false }
-            context.draw(source, in: CGRect(x: 0, y: 0, width: side, height: side))
-            return true
-        }
-        guard drawn else { return nil }
+        guard let pixels = image.pixels(side: side) else { return nil }
         var total: (r: Double, g: Double, b: Double) = (0, 0, 0)
         var count = 0.0
         for y in 0..<side {

@@ -24,6 +24,20 @@ public final class SameOriginRedirects: NSObject, URLSessionTaskDelegate, @unche
     }
 }
 
+extension URLSession {
+    /// A session that keeps nothing on the device and only follows redirects within the same server.
+    public static func sameOrigin(requestTimeout: TimeInterval = 60, resourceTimeout: TimeInterval = 7 * 24 * 3600)
+        -> URLSession
+    {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpShouldSetCookies = false
+        configuration.urlCache = nil
+        configuration.timeoutIntervalForRequest = requestTimeout
+        configuration.timeoutIntervalForResource = resourceTimeout
+        return URLSession(configuration: configuration, delegate: SameOriginRedirects(), delegateQueue: nil)
+    }
+}
+
 public final class NavidromeAPI: @unchecked Sendable {
     public let instance: Instance
     private let queueSupport = QueueSupport()
@@ -45,16 +59,7 @@ public final class NavidromeAPI: @unchecked Sendable {
     private let session: URLSession
     public init(instance: Instance, session: URLSession? = nil) {
         self.instance = instance
-        if let session {
-            self.session = session
-        } else {
-            let config = URLSessionConfiguration.ephemeral
-            config.httpShouldSetCookies = false
-            config.urlCache = nil
-            config.timeoutIntervalForRequest = 25
-            config.timeoutIntervalForResource = 60
-            self.session = URLSession(configuration: config, delegate: SameOriginRedirects(), delegateQueue: nil)
-        }
+        self.session = session ?? .sameOrigin(requestTimeout: 25, resourceTimeout: 60)
     }
     deinit { session.invalidateAndCancel() }
 

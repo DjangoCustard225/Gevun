@@ -68,12 +68,7 @@ struct ArtistDetailView: View {
 
     private func header(_ alignment: HorizontalAlignment) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(detail?.name ?? artist.name)
-                .font(alignment == .leading ? .largeTitle.weight(.bold) : .title2.weight(.bold)).foregroundStyle(
-                    .primary
-                )
-                .fixedSize(horizontal: false, vertical: true).collectionHeading(alignment)
-                .accessibilityAddTraits(.isHeader)
+            Text(detail?.name ?? artist.name).collectionTitle(alignment).collectionHeading(alignment)
             about
         }
     }

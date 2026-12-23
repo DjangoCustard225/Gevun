@@ -61,7 +61,6 @@ extension LibrarySection {
         case .recentlyAdded: EmptyView()
         }
     }
-
 }
 
 /// The Library tab: links into the library, then the newest albums.

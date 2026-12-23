@@ -81,23 +81,7 @@ struct AppTheme {
     }
 
     init(image: UIImage) {
-        let side = 32
-        var pixels = [UInt8](repeating: 0, count: side * side * 4)
-        guard let source = image.cgImage else {
-            self = .fallback
-            return
-        }
-        let drawn = pixels.withUnsafeMutableBytes { bytes -> Bool in
-            guard
-                let context = CGContext(
-                    data: bytes.baseAddress, width: side, height: side, bitsPerComponent: 8,
-                    bytesPerRow: side * 4, space: CGColorSpaceCreateDeviceRGB(),
-                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)
-            else { return false }
-            context.draw(source, in: CGRect(x: 0, y: 0, width: side, height: side))
-            return true
-        }
-        guard drawn else {
+        guard let pixels = image.pixels(side: 32) else {
             self = .fallback
             return
         }
@@ -133,6 +117,25 @@ struct AppTheme {
             hue: hues[dominant] / weights[dominant], secondaryHue: hues[contrasting] / weights[contrasting],
             saturation: saturations[dominant] / weights[dominant],
             brightness: brightnesses[dominant] / weights[dominant])
+    }
+}
+
+extension UIImage {
+    /// The image drawn into a small square, as red, green, blue and alpha bytes, for reading its colours.
+    func pixels(side: Int) -> [UInt8]? {
+        guard let source = cgImage else { return nil }
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        let drawn = pixels.withUnsafeMutableBytes { bytes -> Bool in
+            guard
+                let context = CGContext(
+                    data: bytes.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                    space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)
+            else { return false }
+            context.draw(source, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        return drawn ? pixels : nil
     }
 }
 

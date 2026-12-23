@@ -119,11 +119,11 @@ final class PlayerStore: ObservableObject {
         for deck in [deck, spare] {
             deck.periodic = deck.player.addPeriodicTimeObserver(
                 forInterval: CMTime(seconds: 0.1, preferredTimescale: 600), queue: .main
-            ) { [weak self, weak deck] _ in
+            ) { [weak self, weak player = deck.player] _ in
                 // This callback is delivered on main. Read the current item/time now rather than
                 // enqueueing a captured timestamp that may belong to an earlier seek or track.
                 MainActor.assumeIsolated {
-                    guard let self, self.deck === deck else { return }
+                    guard let self, self.player === player else { return }
                     self.tick()
                 }
             }
@@ -248,7 +248,7 @@ final class PlayerStore: ObservableObject {
         return queue
     }
 
-    /// Queues several songs in order, right after the current one or at the end.
+    /// Queues songs in order, right after the current one or at the end.
     func add(_ songs: [Song], next: Bool) {
         if current == nil {
             play(songs)
@@ -262,15 +262,6 @@ final class PlayerStore: ObservableObject {
     private func interacted() {
         interactionRevision += 1
         listening.changed()
-    }
-
-    func add(_ song: Song, next: Bool) {
-        interacted()
-        if current == nil {
-            play([song])
-            return
-        }
-        queue.append(song, next: next)
     }
 
     func select(_ index: Int) {
@@ -521,9 +512,7 @@ final class PlayerStore: ObservableObject {
             {
                 asset = preloaded.asset
             } else {
-                asset = AVURLAsset(
-                    url: try localURL ?? api.streamURL(song.id, quality: quality),
-                    options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+                asset = .precise(try localURL ?? api.streamURL(song.id, quality: quality))
             }
             let item = AVPlayerItem(asset: asset)
             let audio = SongAudio(meter: interface.levels)
@@ -641,7 +630,7 @@ final class PlayerStore: ObservableObject {
             }
             if local == nil, let fetched { self.streamFiles.insert(fetched) }
             guard let url = fetched ?? (try? api.streamURL(song.id, quality: quality)) else { return }
-            let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+            let asset = AVURLAsset.precise(url)
             next.asset = asset
             if local == nil { self.preloaded = (song.id, quality.storageValue, asset) }
             let measured = await Task.detached(priority: .utility) {
@@ -665,11 +654,7 @@ final class PlayerStore: ObservableObject {
             next.item = item
             next.audio = audio
         }
-        // The lock screen and mini player then show the next cover immediately too.
-        if let cover = song.coverArt {
-            let artwork = artwork
-            Task { _ = await artwork.image(id: cover, api: api, size: 600) }
-        }
+        preloadArtwork(for: song, api: api)
     }
 
     /// Sets both songs up a few seconds ahead, since their audio is worked on before it's heard, then
@@ -820,15 +805,17 @@ final class PlayerStore: ObservableObject {
             return
         }
         guard let url = try? api.streamURL(next.id, quality: quality) else { return }
-        let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+        let asset = AVURLAsset.precise(url)
         preloadTask?.cancel()
         preloaded = (next.id, quality.storageValue, asset)
         preloadTask = Task { _ = try? await asset.load(.isPlayable, .duration) }
-        // The lock screen and mini player then show the next cover immediately too.
-        if let cover = next.coverArt {
-            let artwork = artwork
-            Task { _ = await artwork.image(id: cover, api: api, size: 600) }
-        }
+        preloadArtwork(for: next, api: api)
+    }
+
+    /// Fetches the next song's cover, so the lock screen and mini player show it immediately too.
+    private func preloadArtwork(for song: Song, api: NavidromeAPI) {
+        guard let cover = song.coverArt else { return }
+        Task { [artwork] in _ = await artwork.image(id: cover, api: api, size: 600) }
     }
 
     private func clearPreload() {

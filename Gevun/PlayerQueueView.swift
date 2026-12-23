@@ -6,13 +6,12 @@ import UIKit
 /// touch and hold it for more.
 struct PlayerQueueView: View {
     /// Shuffle, repeat and crossfade above the songs. Off beside controls that already have them.
-    var showsModes = true
+    let showsModes: Bool
     @Environment(\.appTheme) private var theme
     @Environment(AppStore.self) private var store
     @Environment(PlaybackInterfaceState.self) private var interface
     @Environment(SharePresenter.self) private var presenter
     private var player: PlayerStore { store.player }
-
     @State private var isScrolled = false
 
     var body: some View {
@@ -36,8 +35,7 @@ struct PlayerQueueView: View {
             }.frame(minHeight: 44).padding(.horizontal, NowPlayingView.panelMargin)
             QueueList(
                 songs: Array(queue.upcoming), firstIndex: queue.index + 1, store: store, presenter: presenter,
-                theme: theme,
-                isScrolled: $isScrolled
+                theme: theme, isScrolled: $isScrolled
             ).topFade(isScrolled)
         }.padding(.top, NowPlayingView.panelFade)
     }
@@ -270,7 +268,7 @@ private struct PlaybackModes: View {
                 .cutOut(on, from: Capsule(), idle: 0.12)
                 .frame(maxWidth: .infinity).frame(height: 38)
         }
-        .buttonStyle(PlayerButtonStyle(ring: false))
+        .buttonStyle(PlayerButtonStyle())
         .accessibilityLabel(label).accessibilityValue(value ?? (on ? "On" : "Off"))
         .accessibilityAddTraits(on ? .isSelected : [])
     }

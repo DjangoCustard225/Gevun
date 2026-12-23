@@ -4,6 +4,7 @@ import GevunCore
 enum PlayerPanel: Equatable, Identifiable {
     case lyrics, queue
     var id: Self { self }
+    var identifier: String { self == .lyrics ? "player.lyrics" : "player.queue" }
 }
 
 /// The lyrics or queue open inside the player, as in Apple Music: the artwork shrinks into a corner, the
@@ -383,7 +384,10 @@ struct NowPlayingView: View {
     private var largeControls: some View {
         VStack(spacing: 24) {
             playback
-            panelButtons(open: panel)
+            HStack(spacing: 12) {
+                panelButton("Lyrics", symbol: "quote.bubble", value: .lyrics)
+                panelButton("Queue", symbol: "list.bullet", value: .queue)
+            }
         }.buttonStyle(.plain).foregroundStyle(.white)
     }
 
@@ -446,21 +450,7 @@ struct NowPlayingView: View {
 
     private var bottomControls: some View {
         HStack(spacing: 24) {
-            Button {
-                toggle(.lyrics)
-            } label: {
-                Text("LYRICS")
-                    .font(.caption.weight(.semibold)).tracking(2.4)
-                    .lineLimit(1).minimumScaleFactor(0.8)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .foregroundStyle(.white.opacity(panel == .lyrics ? 1 : 0.8))
-            .background { openMark(.lyrics) }
-            .buttonStyle(PlayerButtonStyle(ring: false, onPress: prepare))
-            .accessibilityLabel("Lyrics").accessibilityHint(panel == .lyrics ? "Close lyrics" : "Open lyrics")
-            .accessibilityIdentifier("player.lyrics")
-            .accessibilityAddTraits(panel == .lyrics ? .isSelected : [])
+            panelTextButton("Lyrics", hint: "lyrics", value: .lyrics)
             Button {
                 player.cycleRepeat()
             } label: {
@@ -468,22 +458,28 @@ struct NowPlayingView: View {
                     .foregroundStyle(interface.queue.repeatMode == .off ? .white.opacity(0.7) : theme.accent)
                     .frame(width: 44, height: 44)
             }.accessibilityLabel("Repeat").accessibilityValue(interface.queue.repeatMode.rawValue)
-            Button {
-                toggle(.queue)
-            } label: {
-                Text("QUEUE")
-                    .font(.caption.weight(.semibold)).tracking(2.4)
-                    .lineLimit(1).minimumScaleFactor(0.8)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .foregroundStyle(.white.opacity(panel == .queue ? 1 : 0.8))
-            .background { openMark(.queue) }
-            .buttonStyle(PlayerButtonStyle(ring: false, onPress: prepare))
-            .accessibilityLabel("Queue").accessibilityHint(panel == .queue ? "Close play queue" : "Open play queue")
-            .accessibilityIdentifier("player.queue")
-            .accessibilityAddTraits(panel == .queue ? .isSelected : [])
+            panelTextButton("Queue", hint: "play queue", value: .queue)
         }.buttonStyle(.plain).frame(maxWidth: 300)
+    }
+
+    /// Opens or closes a panel on iPhone.
+    private func panelTextButton(_ title: String, hint: String, value: PlayerPanel) -> some View {
+        let selected = panel == value
+        return Button {
+            toggle(value)
+        } label: {
+            Text(title.uppercased())
+                .font(.caption.weight(.semibold)).tracking(2.4)
+                .lineLimit(1).minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .foregroundStyle(.white.opacity(selected ? 1 : 0.8))
+        .background { openMark(value) }
+        .buttonStyle(PlayerButtonStyle(onPress: prepare))
+        .accessibilityLabel(title).accessibilityHint(selected ? "Close \(hint)" : "Open \(hint)")
+        .accessibilityIdentifier(value.identifier)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     /// The seek bar and playback buttons on the larger screens.
@@ -549,15 +545,9 @@ struct NowPlayingView: View {
         }.accessibilityLabel(label).accessibilityAddTraits(on ? .isSelected : []).hoverEffect()
     }
 
-    private func panelButtons(open: PlayerPanel?) -> some View {
-        HStack(spacing: 12) {
-            panelButton("Lyrics", symbol: "quote.bubble", value: .lyrics, open: open)
-            panelButton("Queue", symbol: "list.bullet", value: .queue, open: open)
-        }
-    }
-
-    private func panelButton(_ title: String, symbol: String, value: PlayerPanel, open: PlayerPanel?) -> some View {
-        let selected = open == value
+    /// Opens or closes a panel on the larger screens.
+    private func panelButton(_ title: String, symbol: String, value: PlayerPanel) -> some View {
+        let selected = panel == value
         return Button {
             toggle(value)
         } label: {
@@ -566,9 +556,9 @@ struct NowPlayingView: View {
                 .frame(maxWidth: .infinity, minHeight: 46)
                 .background(.white.opacity(selected ? 1 : 0.12), in: .capsule).contentShape(.capsule)
         }
-        .buttonStyle(PlayerButtonStyle(ring: false, onPress: prepare))
+        .buttonStyle(PlayerButtonStyle(onPress: prepare))
         .accessibilityAddTraits(selected ? .isSelected : []).hoverEffect()
-        .accessibilityIdentifier(value == .lyrics ? "player.lyrics" : "player.queue")
+        .accessibilityIdentifier(value.identifier)
     }
 
     @ViewBuilder private var playbackError: some View {

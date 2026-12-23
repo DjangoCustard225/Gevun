@@ -73,9 +73,7 @@ struct SongRow: View {
     @Environment(\.appTheme) private var theme
     @Environment(PlaybackInterfaceState.self) private var interface
     let song: Song
-    /// Adds a destructive item to the row's menu, such as "Remove from Queue".
-    var remove: (title: String, action: () -> Void)? = nil
-    var action: () -> Void
+    let action: () -> Void
     var body: some View {
         HStack(spacing: 8) {
             Button(action: action) {
@@ -94,16 +92,7 @@ struct SongRow: View {
                     DownloadedMark(songID: song.id)
                 }.frame(minHeight: 44).contentShape(Rectangle()).padding(.vertical, 4)
             }.buttonStyle(.plain)
-            Menu {
-                if let remove {
-                    SongActions(song: song, remove: remove.action, removeTitle: remove.title)
-                } else {
-                    SongActions(song: song)
-                }
-            } label: {
-                Image(systemName: "ellipsis").font(.body).foregroundStyle(theme.secondary).frame(width: 36, height: 44)
-                    .contentShape(Rectangle())
-            }.accessibilityLabel("Actions for \(song.title)")
+            SongMenu(song: song) { SongActions(song: song) }
         }
     }
 }

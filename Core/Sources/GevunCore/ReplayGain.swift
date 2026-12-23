@@ -13,15 +13,15 @@ public enum ReplayGainMode: String, CaseIterable, Identifiable, Sendable {
 }
 
 /// How much louder or quieter a song should play to match others, from its ReplayGain tags.
-public struct ReplayGain: Equatable, Sendable {
+struct ReplayGain: Equatable, Sendable {
     /// Decibels to add.
-    public var song: Double?
-    public var album: Double?
+    var song: Double?
+    var album: Double?
     /// The loudest sample, where 1 is full scale.
-    public var songPeak: Double?
-    public var albumPeak: Double?
+    var songPeak: Double?
+    var albumPeak: Double?
 
-    public init(song: Double? = nil, album: Double? = nil, songPeak: Double? = nil, albumPeak: Double? = nil) {
+    init(song: Double? = nil, album: Double? = nil, songPeak: Double? = nil, albumPeak: Double? = nil) {
         self.song = song
         self.album = album
         self.songPeak = songPeak
@@ -30,7 +30,7 @@ public struct ReplayGain: Equatable, Sendable {
 
     /// What the server read from the song's tags. Values no tagger would write are ignored, so a
     /// bad tag can't blast a song.
-    public init(_ metadata: MetadataReplayGain) {
+    init(_ metadata: MetadataReplayGain) {
         self.init(
             song: Self.decibels(metadata.trackGain), album: Self.decibels(metadata.albumGain),
             songPeak: Self.peak(metadata.trackPeak), albumPeak: Self.peak(metadata.albumPeak))
@@ -38,7 +38,7 @@ public struct ReplayGain: Equatable, Sendable {
 
     /// What to multiply samples by. Falls back to the other gain when a song has only one, and
     /// never raises a song so far that its known peak would clip.
-    public func scale(for mode: ReplayGainMode) -> Float {
+    func scale(for mode: ReplayGainMode) -> Float {
         let choice: (gain: Double?, peak: Double?)
         switch mode {
         case .off: return 1

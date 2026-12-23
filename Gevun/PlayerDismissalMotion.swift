@@ -26,12 +26,10 @@ final class PlayerDismissalMotion: ObservableObject {
         physics = PlayerDismissalPhysics(height: Double(height))
     }
 
-    func begin(overscroll: CGFloat) {
+    func begin() {
         guard phase != .dismissing else { return }
         stopAnimation()
         phase = .dragging
-        // Transfer any native bounce already drawn before pan recognition into the surface.
-        setOffset(Double(offset + max(0, overscroll) * (1 - progress * 0.025)))
         // Offset is the actual rendered position, including an interrupted return spring.
         dragOrigin = physics.distance(for: Double(offset))
         dragDistance = dragOrigin
