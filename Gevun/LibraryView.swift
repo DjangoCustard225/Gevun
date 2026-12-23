@@ -68,13 +68,16 @@ extension LibrarySection {
 struct LibraryHomeView: View {
     @Environment(\.appTheme) private var theme
     @Environment(AppStore.self) private var store
+    @Environment(AppNavigation.self) private var navigation
     @AppStorage(PreferenceKey.hiddenLibrarySections) private var hiddenSections = ""
     @AppStorage(PreferenceKey.librarySectionOrder) private var sectionOrder = ""
 
     var body: some View {
+        let sidebar = navigation.hasSidebar
         let hidden = LibrarySection.hidden(in: hiddenSections)
-        let links = LibrarySection.links(in: sectionOrder).filter { !hidden.contains($0) }
-        let showsRecent = !hidden.contains(.recentlyAdded)
+        // The sidebar lists these itself, which leaves this page to the newest albums.
+        let links = sidebar ? [] : LibrarySection.links(in: sectionOrder).filter { !hidden.contains($0) }
+        let showsRecent = sidebar || !hidden.contains(.recentlyAdded)
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(links) { section in
@@ -82,10 +85,12 @@ struct LibraryHomeView: View {
                     RowDivider(inset: section == links.last ? 0 : 48)
                 }
                 if showsRecent {
-                    Text("Recently Added").font(.title2.weight(.bold)).foregroundStyle(.primary)
-                        .accessibilityAddTraits(.isHeader)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.top, links.isEmpty ? 0 : 28).padding(.bottom, 14)
+                    if !sidebar {
+                        Text("Recently Added").font(.title2.weight(.bold)).foregroundStyle(.primary)
+                            .accessibilityAddTraits(.isHeader)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.top, links.isEmpty ? 0 : 28).padding(.bottom, 14)
+                    }
                     AlbumGrid(albums: store.recentAlbums)
                 }
                 if links.isEmpty && !showsRecent {
@@ -96,7 +101,7 @@ struct LibraryHomeView: View {
             }
             .scrollPageContent()
         }
-        .navigationTitle("Library")
+        .navigationTitle(sidebar ? "Recently Added" : "Library")
         .pageBackground()
         .task(id: "\(store.sessionID):\(store.downloads.connected):\(showsRecent)") {
             if showsRecent { await store.loadRecentAlbums() }
@@ -106,9 +111,7 @@ struct LibraryHomeView: View {
     }
 
     private func link(_ section: LibrarySection) -> some View {
-        NavigationLink {
-            section.destination
-        } label: {
+        NavigationLink(value: LibraryPage.section(section)) {
             HStack(spacing: 16) {
                 Image(systemName: section.symbol).font(.title3).foregroundStyle(theme.secondary).frame(width: 32)
                 Text(section.title).font(.title3).foregroundStyle(.primary)

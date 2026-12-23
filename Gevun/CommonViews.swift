@@ -36,7 +36,9 @@ struct PlaybackButtons<Trailing: View>: View {
     /// "album" or "playlist", for VoiceOver.
     let kind: String
     let songs: [Song]
+    var alignment = HorizontalAlignment.center
     @Environment(AppStore.self) private var store
+    @Environment(\.colorScheme) private var colorScheme
     /// The round button on the right, such as a `FavoriteCircle`.
     @ViewBuilder var trailing: Trailing
 
@@ -53,12 +55,14 @@ struct PlaybackButtons<Trailing: View>: View {
                     Button {
                         store.player.start(songs)
                     } label: {
+                        // White on dark pages, black on light ones.
+                        let light = colorScheme == .light
                         Label("Play", systemImage: "play.fill")
-                            .font(.headline).foregroundStyle(.black)
+                            .font(.headline).foregroundStyle(light ? .white : .black)
                             .lineLimit(1).minimumScaleFactor(0.7)
                             .frame(width: 160, height: GlassCircle.side)
                             .contentShape(.capsule)
-                            .glassEffect(.regular.tint(.white).interactive(), in: .capsule)
+                            .glassEffect(.regular.tint(light ? .black : .white).interactive(), in: .capsule)
                     }
                     .accessibilityLabel("Play \(kind)").accessibilityHint("Play songs in \(kind) order")
                     .accessibilityIdentifier("play-all")
@@ -69,7 +73,7 @@ struct PlaybackButtons<Trailing: View>: View {
             }
             .buttonStyle(.plain)
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, alignment: Alignment(horizontal: alignment, vertical: .center))
     }
 }
 
@@ -78,7 +82,7 @@ struct GlassCircle: View {
     static let side: CGFloat = 52
     let symbol: String
     var body: some View {
-        Image(systemName: symbol).font(.title3.weight(.semibold)).foregroundStyle(.white)
+        Image(systemName: symbol).font(.title3.weight(.semibold)).foregroundStyle(.primary)
             .frame(width: Self.side, height: Self.side)
             .contentShape(.circle)
             .glassEffect(.regular.interactive(), in: .circle)

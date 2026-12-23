@@ -39,6 +39,27 @@ struct SongActions: View {
     }
 }
 
+/// "Go to Album" and "Go to Artist" for the playing song.
+struct SongPageActions: View {
+    @Environment(AppStore.self) private var store
+    let song: Song
+    let open: (LibraryPage) -> Void
+    var body: some View {
+        Section {
+            if let album = store.albumPage(for: song) {
+                Button("Go to Album", systemImage: "square.stack") { open(.album(album)) }
+            }
+            Button("Go to Artist", systemImage: "music.microphone") {
+                Task {
+                    do { open(.artist(try await store.artistPage(for: song))) } catch {
+                        store.notice = friendlyError(error)
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Adds or removes a song, album or artist from the server's favourites.
 struct FavoriteButton: View {
     @Environment(AppStore.self) private var store

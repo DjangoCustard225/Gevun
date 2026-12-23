@@ -1,10 +1,8 @@
-import AVFoundation
 import Accelerate
-import MediaToolbox
 import os
 
 /// Measures the playing audio in five frequency bands, from bass to treble, for the visualizer.
-/// Audio arrives on Core Audio's thread through a processing tap; views read the latest levels.
+/// Audio arrives on Core Audio's thread from `SongAudio`; views read the latest levels.
 /// Everything that changes is behind `state`'s lock, and the FFT setup is only used inside it.
 final class AudioLevelMeter: @unchecked Sendable {
     static let bands = 5
@@ -32,44 +30,8 @@ final class AudioLevelMeter: @unchecked Sendable {
         state.withLock { $0.levels = [Float](repeating: 0, count: Self.bands) }
     }
 
-    /// An audio mix that feeds `track`'s audio to the meter without changing what's heard.
-    func audioMix(for track: AVAssetTrack) -> AVAudioMix? {
-        var callbacks = MTAudioProcessingTapCallbacks(
-            version: kMTAudioProcessingTapCallbacksVersion_0,
-            clientInfo: UnsafeMutableRawPointer(Unmanaged.passRetained(self).toOpaque()),
-            init: { _, clientInfo, storage in storage.pointee = clientInfo },
-            finalize: { tap in
-                Unmanaged<AudioLevelMeter>.fromOpaque(MTAudioProcessingTapGetStorage(tap)).release()
-            },
-            prepare: nil, unprepare: nil,
-            process: { tap, frames, _, buffers, framesOut, flagsOut in
-                guard MTAudioProcessingTapGetSourceAudio(tap, frames, buffers, flagsOut, nil, framesOut) == noErr
-                else { return }
-                let meter = Unmanaged<AudioLevelMeter>.fromOpaque(MTAudioProcessingTapGetStorage(tap))
-                    .takeUnretainedValue()
-                meter.consume(UnsafeMutableAudioBufferListPointer(buffers), frames: Int(framesOut.pointee))
-            })
-        var tap: MTAudioProcessingTap?
-        guard
-            MTAudioProcessingTapCreate(
-                kCFAllocatorDefault, &callbacks, kMTAudioProcessingTapCreationFlag_PostEffects, &tap)
-                == noErr, let tap
-        else { return nil }
-        let parameters = AVMutableAudioMixInputParameters(track: track)
-        parameters.audioTapProcessor = tap
-        let mix = AVMutableAudioMix()
-        mix.inputParameters = [parameters]
-        return mix
-    }
-
-    /// Mixes the channels to mono and analyses each full block of samples. The player hands the
-    /// tap 32-bit float channels, one buffer per channel.
-    private func consume(_ buffers: UnsafeMutableAudioBufferListPointer, frames: Int) {
-        let channels = buffers.compactMap { buffer -> UnsafeBufferPointer<Float>? in
-            guard let data = buffer.mData else { return nil }
-            let count = min(frames, Int(buffer.mDataByteSize) / MemoryLayout<Float>.size)
-            return UnsafeBufferPointer(start: data.assumingMemoryBound(to: Float.self), count: count)
-        }
+    /// Mixes the channels to mono and analyses each full block of samples.
+    func consume(_ channels: [UnsafeMutableBufferPointer<Float>]) {
         guard let first = channels.first, !first.isEmpty else { return }
         state.withLockUnchecked { state in
             for frame in 0..<first.count {

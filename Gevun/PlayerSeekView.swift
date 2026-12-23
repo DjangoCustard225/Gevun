@@ -2,6 +2,8 @@ import SwiftUI
 import GevunCore
 
 struct PlayerSeekView: View {
+    /// Puts the times under the bar instead of beside it.
+    var timesBelow = false
     @EnvironmentObject private var player: PlayerStore
     @State private var scrub: Double = 0
     @State private var scrubbing = false
@@ -10,26 +12,41 @@ struct PlayerSeekView: View {
     var body: some View {
         let playbackID = player.playbackID
         let isScrubbing = scrubbing && scrubPlaybackID == playbackID
-        return HStack(spacing: 10) {
-            Text(TimeLabel.clock(isScrubbing ? scrub : player.elapsed)).frame(minWidth: 34)
-            MinimalSeekSlider(
-                value: isScrubbing ? scrub : player.elapsed, duration: player.canSeek ? player.duration : 0,
-                onChange: { if player.playbackID == playbackID { scrub = $0 } },
-                onCommit: { if player.playbackID == playbackID { player.seek($0) } }
-            ) { editing in
-                guard player.playbackID == playbackID else { return }
-                if editing {
-                    scrub = player.elapsed
-                    scrubPlaybackID = playbackID
-                    scrubbing = true
-                } else {
-                    scrubbing = false
-                    scrubPlaybackID = nil
+        let slider = MinimalSeekSlider(
+            thickness: timesBelow ? 6 : 2, value: isScrubbing ? scrub : player.elapsed,
+            duration: player.duration, enabled: player.canSeek,
+            onChange: { if player.playbackID == playbackID { scrub = $0 } },
+            onCommit: { if player.playbackID == playbackID { player.seek($0) } }
+        ) { editing in
+            guard player.playbackID == playbackID else { return }
+            if editing {
+                scrub = player.elapsed
+                scrubPlaybackID = playbackID
+                scrubbing = true
+            } else {
+                scrubbing = false
+                scrubPlaybackID = nil
+            }
+        }.id(playbackID)
+        let elapsed = Text(TimeLabel.clock(isScrubbing ? scrub : player.elapsed))
+        let duration = Text(TimeLabel.clock(player.duration))
+        return Group {
+            if timesBelow {
+                slider.frame(height: 40).overlay(alignment: .bottom) {
+                    HStack {
+                        elapsed
+                        Spacer()
+                        duration
+                    }.offset(y: 12).allowsHitTesting(false)
                 }
-            }.id(playbackID).frame(height: 44)
-            Text(TimeLabel.clock(player.duration)).frame(minWidth: 34)
+            } else {
+                HStack(spacing: 10) {
+                    elapsed.frame(minWidth: 34)
+                    slider.frame(height: 44)
+                    duration.frame(minWidth: 34)
+                }.padding(.horizontal, 8)
+            }
         }.font(.caption2).monospacedDigit().foregroundStyle(.white.opacity(0.8))
-            .padding(.horizontal, 8)
             .onChange(of: player.playbackID) { _, _ in
                 scrubbing = false
                 scrub = 0
@@ -40,8 +57,11 @@ struct PlayerSeekView: View {
 }
 
 private struct MinimalSeekSlider: UIViewRepresentable {
+    let thickness: CGFloat
     let value: Double
     let duration: Double
+    /// Off until the song can seek, such as a restored one that hasn't loaded yet.
+    let enabled: Bool
     var onChange: (Double) -> Void
     var onCommit: (Double) -> Void
     var onEditingChanged: (Bool) -> Void
@@ -50,6 +70,7 @@ private struct MinimalSeekSlider: UIViewRepresentable {
 
     func makeUIView(context: Context) -> SeekControl {
         let control = SeekControl()
+        control.thickness = thickness
         control.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .valueChanged)
         control.addTarget(context.coordinator, action: #selector(Coordinator.began), for: .editingDidBegin)
         control.addTarget(context.coordinator, action: #selector(Coordinator.ended(_:)), for: .editingDidEnd)
@@ -59,7 +80,7 @@ private struct MinimalSeekSlider: UIViewRepresentable {
     func updateUIView(_ control: SeekControl, context: Context) {
         context.coordinator.parent = self
         control.duration = duration.isFinite ? max(0, duration) : 0
-        control.isEnabled = control.duration > 0
+        control.isEnabled = enabled && control.duration > 0
         // UIKit can still report isTracking while delivering editingDidEnd. Our own
         // editing flag is already cleared then, so the final actual time must be applied.
         if !control.scrubbing { control.value = min(max(0, value), control.duration) }
@@ -77,6 +98,7 @@ private struct MinimalSeekSlider: UIViewRepresentable {
     }
 
     final class SeekControl: UIControl {
+        var thickness: CGFloat = 2
         var duration: Double = 0 {
             didSet {
                 setNeedsLayout()
@@ -111,7 +133,7 @@ private struct MinimalSeekSlider: UIViewRepresentable {
 
         override func layoutSubviews() {
             super.layoutSubviews()
-            let height: CGFloat = scrubbing ? 3 : 2
+            let height = scrubbing ? thickness * 1.5 : thickness
             let fraction = duration > 0 ? min(1, max(0, value / duration)) : 0
             let width = bounds.width * fraction
             CATransaction.begin()
@@ -123,7 +145,8 @@ private struct MinimalSeekSlider: UIViewRepresentable {
             thumb.frame = CGRect(
                 x: min(max(3.5, width), max(3.5, bounds.width - 3.5)) - 3.5, y: bounds.midY - 3.5, width: 7, height: 7)
             thumb.cornerRadius = 3.5
-            thumb.opacity = scrubbing ? 1 : 0
+            // A thick bar shows the position by itself.
+            thumb.opacity = scrubbing && thickness < 4 ? 1 : 0
             rail.opacity = isEnabled ? 1 : 0.4
             progress.opacity = rail.opacity
             CATransaction.commit()

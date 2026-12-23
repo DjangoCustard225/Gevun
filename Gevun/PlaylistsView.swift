@@ -58,9 +58,7 @@ struct PlaylistsView: View {
                     .listRowBackground(Color.clear).listRowSeparator(.hidden)
             }
             ForEach(store.playlists) { playlist in
-                NavigationLink {
-                    PlaylistDetailView(playlist: playlist)
-                } label: {
+                NavigationLink(value: LibraryPage.playlist(playlist)) {
                     PlaylistRow(playlist: playlist)
                 }
                 .listRowBackground(Color.clear)

@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/iOS-27%2B-007AFF?style=flat-square" alt="Requires iOS 27 or later">
 </p>
 
-A music player for your Navidrome library on iPhone.
+A music player for your Navidrome library on iPhone and iPad.
 
 ## Screenshots
 
@@ -29,11 +29,14 @@ A music player for your Navidrome library on iPhone.
 - Follow synced lyrics and tap a line to jump to it.
 - Download songs and albums for offline listening, in original quality or a smaller supported format.
 - Export downloaded songs to Files or share them with other apps.
-- Add songs to your queue, play next, remove or clear what's up next, and repeat tracks or albums.
+- Add songs to your queue, play next, shuffle, reorder, remove or clear what's up next, and repeat tracks or albums.
+- Crossfade between songs, with an adjustable length.
+- Even out the volume between songs with ReplayGain.
 - Offline, albums and playlists play the songs you've downloaded and skip the rest.
 - Automatically save your queue and restore it paused, with offline recovery and Navidrome sync.
 - Share listening links for songs and albums when enabled on your server.
 - Switch between multiple Navidrome servers.
+- Use it on iPhone and iPad, with a sidebar, a two-pane player and keyboard shortcuts on larger screens.
 - Dark, light or automatic appearance. Album, playlist, artist and player screens take their colors from the artwork.
 
 ## Install

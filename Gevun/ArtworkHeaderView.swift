@@ -87,28 +87,34 @@ struct ArtworkScrollEdges: ViewModifier {
 struct ArtworkPage<Header: View, Content: View>: View {
     let coverArt: String?
     var coverCard = false
-    @ViewBuilder var header: Header
+    /// The heading, given the alignment to lay it out with.
+    @ViewBuilder var header: (HorizontalAlignment) -> Header
     @ViewBuilder var content: Content
     @Environment(\.appTheme) private var theme
+    @Environment(\.wideLayout) private var wide
 
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                if coverCard {
-                    CoverHeaderView(id: coverArt)
-                } else {
-                    ArtworkHeaderView(id: coverArt, fade: theme.background)
-                }
-                VStack(spacing: 24) {
+                CollectionHeader {
                     if coverCard {
-                        VStack(spacing: 16) { header }
+                        CoverHeaderView(id: coverArt, card: true)
                     } else {
-                        header
+                        ArtworkView(id: coverArt, size: 600, cornerRadius: 0, bordered: false).clipShape(Circle())
+                            .shadow(color: .black.opacity(0.2), radius: 14, y: 8)
                     }
-                    content
+                } details: { alignment in
+                    header(alignment)
+                } compact: {
+                    if coverCard {
+                        CoverHeaderView(id: coverArt)
+                    } else {
+                        ArtworkHeaderView(id: coverArt, fade: theme.background)
+                    }
                 }
-                .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 28)
-            }.frame(maxWidth: 640).frame(maxWidth: .infinity)
+                VStack(spacing: 24) { content }
+                    .padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 28)
+            }.frame(maxWidth: wide ? 1000 : 640).frame(maxWidth: .infinity)
                 .background { NativeScrollToTop().frame(width: 0, height: 0) }
         }
         .modifier(CoverBackground(enabled: coverCard, id: coverArt))
@@ -130,12 +136,13 @@ extension View {
 
 /// Keeps pages filled with a cover's colour dark in light mode, with the tab bar left light.
 private struct DarkScheme: ViewModifier {
+    @Environment(AppNavigation.self) private var navigation
     let enabled: Bool
     /// The app's appearance, read from above this page's own dark override.
     @Environment(\.colorScheme) private var appearance
 
     func body(content: Content) -> some View {
-        if enabled {
+        if enabled && !navigation.hasSidebar {
             content.toolbarColorScheme(.dark, for: .navigationBar).environment(\.colorScheme, .dark)
                 .toolbarColorScheme(appearance == .light ? .light : nil, for: .tabBar)
         } else {
@@ -157,38 +164,50 @@ private struct CoverBackground: ViewModifier {
 /// navigation bar. The page behind it takes the cover's colour (see `CoverPageBackground`).
 struct CoverHeaderView: View {
     let id: String?
+    /// Only the cover, for the wide layout, which places it itself.
+    var card = false
 
-    var body: some View {
+    @ViewBuilder var body: some View {
+        if card {
+            framed
+        } else {
+            framed
+                // About 65% of an iPhone's width, at most 280 points.
+                .frame(maxWidth: 280)
+                .padding(.horizontal, 68)
+                // Clears the status bar and the navigation bar's buttons.
+                .padding(.top, 127)
+                .padding(.bottom, 18)
+                .frame(maxWidth: .infinity)
+        }
+    }
+
+    private var framed: some View {
         ArtworkView(id: id, size: 1200, cornerRadius: 0, bordered: false)
-            // About 65% of an iPhone's width, at most 280 points.
             .aspectRatio(1, contentMode: .fit)
-            .frame(maxWidth: 280)
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay {
                 // A faint light outline, so the cover stands out on dark pages.
                 RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(.white.opacity(0.1))
             }
             .shadow(color: .black.opacity(0.2), radius: 14, y: 8)
-            .padding(.horizontal, 68)
-            // Clears the status bar and the navigation bar's buttons.
-            .padding(.top, 127)
-            .padding(.bottom, 18)
-            .frame(maxWidth: .infinity)
             .accessibilityHidden(true)
     }
 }
 
-/// Fills an album or playlist page with a colour taken from its cover, as Apple Music does.
+/// Fills an album or playlist page with a colour taken from its cover, as Apple Music does on iPhone.
+/// Beside the sidebar pages keep the plain background, as they do on iPad.
 struct CoverPageBackground: ViewModifier {
     @Environment(AppStore.self) private var store
     @Environment(\.appTheme) private var theme
+    @Environment(AppNavigation.self) private var navigation
     let id: String?
     @State private var color: Color?
 
     func body(content: Content) -> some View {
         content
-            .environment(\.appTheme, theme.onCoverColor)
-            .background { (color ?? .black).ignoresSafeArea() }
+            .environment(\.appTheme, navigation.hasSidebar ? theme : theme.onCoverColor)
+            .background { if !navigation.hasSidebar { (color ?? .black).ignoresSafeArea() } }
             .task(id: "\(store.sessionID):\(id ?? "")") {
                 guard let id, let api = store.api,
                     let image = await store.artwork.image(id: id, api: api, size: 600)

@@ -34,6 +34,7 @@ final class PlayerStore: ObservableObject {
     @Published private(set) var queue = PlaybackQueue() {
         didSet {
             interface.update(queue: queue)
+            lookahead = nil
             listening.changed()
         }
     }
@@ -55,10 +56,27 @@ final class PlayerStore: ObservableObject {
             if interface.expanded != expanded { interface.expanded = expanded }
         }
     }
-    private let player = AVPlayer()
+    /// One player and the song it has loaded.
+    private final class Deck {
+        let player = AVPlayer()
+        var song: Song?
+        var audio: SongAudio?
+        var periodic: Any?
+        var timeControlObservation: NSKeyValueObservation?
+    }
+    private var deck = Deck()
+    /// Holds the next song before a crossfade, and the previous one while it fades out.
+    private var spare = Deck()
+    private var player: AVPlayer { deck.player }
+    /// The next song, once it's time to get it ready for a crossfade.
+    private var upcoming: UpcomingSong?
+    /// Where in the current song the previous one has faded out, while it's still playing under it.
+    private var fadeEnd: Double?
+    /// Temporary files of streamed songs that were saved ahead of a crossfade.
+    private var streamFiles: Set<URL> = []
+    /// The queue after an automatic advance, worked out when first needed.
+    private var lookahead: (queue: PlaybackQueue?, connected: Bool)?
     private var api: NavidromeAPI?
-    private var periodic: Any?
-    private var timeControlObservation: NSKeyValueObservation?
     private var itemStatusObservation: NSKeyValueObservation?
     private var notifications: [NSObjectProtocol] = []
     private var remoteCommands: RemotePlaybackCommands?
@@ -91,29 +109,35 @@ final class PlayerStore: ObservableObject {
     init(artwork: ArtworkCache, downloads: DownloadStore) {
         self.artwork = artwork
         self.downloads = downloads
+        StreamFiles.removeAll()
         configurePlayerObservation()
         configureAudioObservation()
         remoteCommands = RemotePlaybackCommands(player: self)
     }
 
     private func configurePlayerObservation() {
-        periodic = player.addPeriodicTimeObserver(
-            forInterval: CMTime(seconds: 0.1, preferredTimescale: 600), queue: .main
-        ) { [weak self] _ in
-            // This callback is delivered on main. Read the current item/time now rather than
-            // enqueueing a captured timestamp that may belong to an earlier seek or track.
-            MainActor.assumeIsolated { self?.tick() }
-        }
-        timeControlObservation = player.observe(\.timeControlStatus, options: [.initial, .new]) {
-            [weak self] player, _ in
-            Task { @MainActor in
-                guard let self else { return }
-                let playing = player.timeControlStatus == .playing
-                let buffering = player.timeControlStatus == .waitingToPlayAtSpecifiedRate
-                if self.isPlaying != playing { self.isPlaying = playing }
-                if self.buffering != buffering { self.buffering = buffering }
-                self.tick()
-                self.updateNowPlaying()
+        for deck in [deck, spare] {
+            deck.periodic = deck.player.addPeriodicTimeObserver(
+                forInterval: CMTime(seconds: 0.1, preferredTimescale: 600), queue: .main
+            ) { [weak self, weak deck] _ in
+                // This callback is delivered on main. Read the current item/time now rather than
+                // enqueueing a captured timestamp that may belong to an earlier seek or track.
+                MainActor.assumeIsolated {
+                    guard let self, self.deck === deck else { return }
+                    self.tick()
+                }
+            }
+            deck.timeControlObservation = deck.player.observe(\.timeControlStatus, options: [.initial, .new]) {
+                [weak self] player, _ in
+                Task { @MainActor in
+                    guard let self, self.player === player else { return }
+                    let playing = player.timeControlStatus == .playing
+                    let buffering = player.timeControlStatus == .waitingToPlayAtSpecifiedRate
+                    if self.isPlaying != playing { self.isPlaying = playing }
+                    if self.buffering != buffering { self.buffering = buffering }
+                    self.tick()
+                    self.updateNowPlaying()
+                }
             }
         }
         observeCurrentItem(AVPlayerItem.didPlayToEndTimeNotification) { $0.didReachEnd($1) }
@@ -156,7 +180,7 @@ final class PlayerStore: ObservableObject {
                     guard let self else { return }
                     self.resumeAfterInterruption = self.resumeAfterInterruption || self.wantsPlayback
                     self.wantsPlayback = false
-                    self.player.pause()
+                    self.pauseAudio()
                 }
             })
         notifications.append(
@@ -216,8 +240,7 @@ final class PlayerStore: ObservableObject {
             guard let song = candidate.current else { break }
             if downloads.localURL(songID: song.id, instance: api.instance) != nil { return candidate }
             if backward {
-                guard candidate.index > 0 else { break }
-                candidate.previous()
+                guard candidate.previous() else { break }
             } else {
                 guard candidate.advance() else { break }
             }
@@ -230,7 +253,7 @@ final class PlayerStore: ObservableObject {
         if current == nil {
             play(songs)
         } else {
-            (next ? songs.reversed() : songs).forEach { queue.append($0, next: next) }
+            queue.append(songs, next: next)
             interacted()
         }
     }
@@ -262,7 +285,7 @@ final class PlayerStore: ObservableObject {
         interacted()
         wantsPlayback = false
         resumeAfterInterruption = false
-        player.pause()
+        pauseAudio()
         tick()
         listening.checkpoint(urgent: true)
         updateNowPlaying()
@@ -283,9 +306,18 @@ final class PlayerStore: ObservableObject {
             resumeAfterInterruption = false
             if atEnd { seek(0) }
             wantsPlayback = true
-            if resumePosition == nil { player.play() }
+            if resumePosition == nil { playAudio() }
             updateNowPlaying()
         } catch { fail("Audio playback could not start. Try again.") }
+    }
+
+    private func playAudio() {
+        player.play()
+        if fadeEnd != nil { spare.player.play() }
+    }
+    private func pauseAudio() {
+        player.pause()
+        if fadeEnd != nil { spare.player.pause() }
     }
 
     /// Tries the current song again from where it stopped.
@@ -299,6 +331,9 @@ final class PlayerStore: ObservableObject {
         let playbackID = playbackID
         atEnd = false
         endDuringSeek = false
+        // A jump ends the fade that's playing, and the next one is worked out again from the new place.
+        finishFade()
+        disarmCrossfade()
         publishTimeline()
         // Mark the new request before cancelling: cancellation can immediately complete an old seek.
         item.cancelPendingSeeks()
@@ -324,13 +359,14 @@ final class PlayerStore: ObservableObject {
         interacted()
         if elapsed > 3 {
             seek(0)
-        } else if queue.index > 0 {
-            var updated = queue
-            updated.previous()
-            queue = skippingUnavailable(updated, backward: true)
-            loadCurrent()
         } else {
-            seek(0)
+            var updated = queue
+            if updated.previous() {
+                queue = skippingUnavailable(updated, backward: true)
+                loadCurrent()
+            } else {
+                seek(0)
+            }
         }
     }
 
@@ -360,18 +396,26 @@ final class PlayerStore: ObservableObject {
         return true
     }
 
-    /// Takes a song that isn't playing out of the queue.
-    func removeFromQueue(at index: Int) {
+    /// Removes a song from Up Next; `index` is its position in the queue.
+    func removeFromUpNext(at index: Int) {
         interacted()
-        queue.remove(at: index)
-        clearPreload()
+        queue.removeUpcoming(at: [index])
+    }
+
+    func moveInUpNext(from source: Int, to destination: Int) {
+        interacted()
+        queue.moveUpcoming(from: source, to: destination)
     }
 
     /// Empties everything after the playing song.
-    func clearUpcoming() {
+    func clearUpNext() {
         interacted()
         queue.clearUpcoming()
-        clearPreload()
+    }
+
+    func toggleShuffle() {
+        interacted()
+        queue.toggleShuffle()
     }
 
     func cycleRepeat() {
@@ -392,10 +436,7 @@ final class PlayerStore: ObservableObject {
         atEnd = false
         endDuringSeek = false
         canSeek = false
-        player.currentItem?.cancelPendingSeeks()
-        player.pause()
-        player.replaceCurrentItem(with: nil)
-        cancelItemWork()
+        unload()
         clearPreload()
         mediaArtwork = nil
         artworkRevision = nil
@@ -409,6 +450,17 @@ final class PlayerStore: ObservableObject {
         expanded = false
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
+    /// Stops what's playing. The next song stays open, since it may be the one about to play.
+    private func unload() {
+        cancelItemWork()
+        finishFade()
+        player.currentItem?.cancelPendingSeeks()
+        player.pause()
+        player.replaceCurrentItem(with: nil)
+        deck.song = nil
+        deck.audio = nil
     }
 
     private func cancelItemWork() {
@@ -429,8 +481,8 @@ final class PlayerStore: ObservableObject {
 
     func restorePaused(_ saved: ListeningSession) {
         guard saved.isValid else { return }
-        cancelItemWork()
-        player.pause(); player.replaceCurrentItem(with: nil)
+        unload()
+        clearPreload()
         playbackID = UUID(); wantsPlayback = false; resumePosition = nil
         isPlaying = false; buffering = false; error = nil; canSeek = false; expanded = false
         queue = saved.queue
@@ -450,25 +502,11 @@ final class PlayerStore: ObservableObject {
     private func loadCurrent(startAt: Double = 0, recovering: Bool = false) {
         guard let song = current, let api else { return }
         if !recovering { recoveryAttempts = 0 }
-        let playbackID = UUID()
-        self.playbackID = playbackID
+        unload()
+        begin(song, at: startAt)
         resumePosition = startAt > 0 ? startAt : nil
-        timeline.reset(duration: Double(song.duration ?? 0))
-        timeline.restorePosition(startAt)
-        publishTimeline()
-        error = nil
-        canSeek = false
         resumeAfterInterruption = false
         wantsPlayback = false
-        atEnd = false
-        endDuringSeek = false
-        scrobbled = false
-        mediaArtwork = nil
-        artworkRevision = nil
-        cancelItemWork()
-        player.currentItem?.cancelPendingSeeks()
-        player.pause()
-        player.replaceCurrentItem(with: nil)
         do {
             try activateAudio()
             let localURL = downloads.localURL(songID: song.id, instance: api.instance)
@@ -476,7 +514,7 @@ final class PlayerStore: ObservableObject {
                 fail("This song isn't downloaded. Connect to your server to play it.")
                 return
             }
-            let quality = PlaybackSettings.streamingQuality(onWiFi: downloads.onWiFi)
+            let quality = streamingQuality
             let asset: AVURLAsset
             if localURL == nil, let preloaded, preloaded.songID == song.id,
                 preloaded.quality == quality.storageValue
@@ -487,46 +525,228 @@ final class PlayerStore: ObservableObject {
                     url: try localURL ?? api.streamURL(song.id, quality: quality),
                     options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
             }
-            clearPreload()
             let item = AVPlayerItem(asset: asset)
-            itemStatusObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
-                Task { @MainActor in
-                    guard let self, self.playbackID == playbackID, self.player.currentItem === item else { return }
-                    self.refreshTiming(for: item)
-                    if item.status == .readyToPlay, let position = self.resumePosition {
-                        self.resumePosition = nil
-                        self.seek(position)
-                        if self.wantsPlayback { self.player.play() }
-                    }
-                    if item.status == .failed {
-                        self.recover(
-                            or:
-                                "This file couldn't be played. Check the connection or download it again in a supported format."
-                        )
-                    }
-                }
-            }
+            let audio = SongAudio(meter: interface.levels)
+            deck.song = song
+            deck.audio = audio
+            applyGain(to: deck)
             player.replaceCurrentItem(with: item)
+            clearPreload()
             wantsPlayback = true
+            follow(item, asset: asset, song: song, api: api)
             if resumePosition == nil { player.play() }
             updateNowPlaying()
-            loadPreciseTiming(asset: asset, item: item, playbackID: playbackID)
-            meterAudio(of: asset, item: item)
-            if let id = song.coverArt {
-                loadArtwork(id: id, api: api, playbackID: playbackID)
-            }
+            Task { await audio.attach(to: item, asset: asset) }
         } catch { fail("Playback could not start. Check the server connection and try again.") }
     }
 
-    /// Feeds the item's audio to the visualizer. It's set once the audio track has loaded, which
-    /// doesn't interrupt playback.
-    private func meterAudio(of asset: AVAsset, item: AVPlayerItem) {
-        let meter = interface.levels
-        meter.reset()
-        Task { [weak item] in
-            guard let track = try? await asset.loadTracks(withMediaType: .audio).first, let item else { return }
-            item.audioMix = meter.audioMix(for: track)
+    /// Starts the clock and everything else kept per song over, for `song` playing from `position`.
+    private func begin(_ song: Song, at position: Double) {
+        playbackID = UUID()
+        timeline.reset(duration: Double(song.duration ?? 0))
+        timeline.restorePosition(position)
+        publishTimeline()
+        error = nil
+        canSeek = false
+        resumePosition = nil
+        atEnd = false
+        endDuringSeek = false
+        scrobbled = false
+        mediaArtwork = nil
+        artworkRevision = nil
+    }
+
+    /// Watches the current player's new item, and loads what goes with it.
+    private func follow(_ item: AVPlayerItem, asset: AVURLAsset, song: Song, api: NavidromeAPI) {
+        let playbackID = playbackID
+        itemStatusObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
+            Task { @MainActor in
+                guard let self, self.playbackID == playbackID, self.player.currentItem === item else { return }
+                self.refreshTiming(for: item)
+                if item.status == .readyToPlay, let position = self.resumePosition {
+                    self.resumePosition = nil
+                    self.seek(position)
+                    if self.wantsPlayback { self.player.play() }
+                }
+                if item.status == .failed {
+                    self.recover(
+                        or:
+                            "This file couldn't be played. Check the connection or download it again in a supported format."
+                    )
+                }
+            }
         }
+        loadPreciseTiming(asset: asset, item: item, playbackID: playbackID)
+        interface.levels.reset()
+        deck.audio?.setMetering(true)
+        if let id = song.coverArt { loadArtwork(id: id, api: api, playbackID: playbackID) }
+    }
+
+    private var streamingQuality: DownloadQuality { PlaybackSettings.streamingQuality(onWiFi: downloads.onWiFi) }
+
+    // MARK: ReplayGain
+
+    /// Quieter songs are turned down by the player itself, so they start at the right volume. Raising a
+    /// song isn't something the player can do, so that happens to its samples.
+    private func applyGain(to deck: Deck) {
+        guard let song = deck.song else { return }
+        let volume = song.volume(for: PlaybackSettings.replayGain)
+        deck.player.volume = min(1, volume)
+        deck.audio?.setGain(max(1, volume))
+    }
+
+    /// Applies a changed ReplayGain setting to what's playing or about to.
+    func refreshReplayGain() { [deck, spare].forEach(applyGain) }
+
+    // MARK: Crossfade
+
+    /// What the queue will be once this song ends, or nil when nothing follows.
+    private var nextQueue: PlaybackQueue? {
+        let connected = downloads.connected
+        if let lookahead, lookahead.connected == connected { return lookahead.queue }
+        var updated = queue
+        let next = updated.advance(automatic: true) ? skippingUnavailable(updated) : nil
+        lookahead = (next, connected)
+        return next
+    }
+
+    /// Applies a changed crossfade setting; what comes next is made ready again.
+    func refreshCrossfade() { clearPreload() }
+
+    /// Gets the next song ready about a minute before it's needed, then starts it over the end of this one.
+    private func prepareCrossfade(into song: Song, seconds: Double, api: NavidromeAPI) {
+        let quality = streamingQuality
+        if let upcoming, upcoming.song.id == song.id, upcoming.seconds == seconds,
+            upcoming.quality == quality || upcoming.asset != nil
+        {
+            // Rather than miss the crossfade, a slow transfer gives way to streaming.
+            if upcoming.asset == nil, duration - elapsed < seconds + 8 { upcoming.fetching?.cancel() }
+            advanceCrossfade(upcoming)
+            return
+        }
+        clearPreload()
+        let next = UpcomingSong(song: song, quality: quality, seconds: seconds)
+        upcoming = next
+        let local = downloads.localURL(songID: song.id, instance: api.instance)
+        next.fetching = Task {
+            if let local { return local }
+            return await StreamFiles.fetch(song, quality: quality, api: api)
+        }
+        let currentFile = (player.currentItem?.asset as? AVURLAsset)?.url
+        next.preparing = Task { [weak self] in
+            let fetched = await next.fetching?.value
+            guard !Task.isCancelled, let self else {
+                if local == nil, let fetched { StreamFiles.remove([fetched]) }
+                return
+            }
+            if local == nil, let fetched { self.streamFiles.insert(fetched) }
+            guard let url = fetched ?? (try? api.streamURL(song.id, quality: quality)) else { return }
+            let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+            next.asset = asset
+            if local == nil { self.preloaded = (song.id, quality.storageValue, asset) }
+            let measured = await Task.detached(priority: .utility) {
+                (
+                    ending: currentFile.flatMap { $0.isFileURL ? SongLoudness.ending(of: $0) : nil },
+                    intro: url.isFileURL ? SongLoudness.intro(of: url) : 0
+                )
+            }.value
+            next.ending = measured.ending ?? SongEnding()
+            next.intro = measured.intro
+            let length = (try? await asset.load(.duration))?.seconds ?? .nan
+            next.duration = length.isFinite && length > 0 ? length : Double(song.duration ?? 0)
+            let item = AVPlayerItem(asset: asset)
+            let audio = SongAudio(meter: self.interface.levels)
+            // Without its samples the song can't fade, so it starts when this one ends.
+            guard await audio.attach(to: item, asset: asset), !Task.isCancelled, self.upcoming === next else { return }
+            self.spare.song = song
+            self.spare.audio = audio
+            self.applyGain(to: self.spare)
+            self.spare.player.replaceCurrentItem(with: item)
+            next.item = item
+            next.audio = audio
+        }
+        // The lock screen and mini player then show the next cover immediately too.
+        if let cover = song.coverArt {
+            let artwork = artwork
+            Task { _ = await artwork.image(id: cover, api: api, size: 600) }
+        }
+    }
+
+    /// Sets both songs up a few seconds ahead, since their audio is worked on before it's heard, then
+    /// starts the next one at the right moment.
+    private func advanceCrossfade(_ next: UpcomingSong) {
+        guard let item = next.item, item.status == .readyToPlay, timeline.pendingSeek == nil, fadeEnd == nil else {
+            return
+        }
+        if let plan = next.plan {
+            if elapsed >= plan.fadeOut.start - 0.05 { startCrossfade(next, plan: plan) }
+            return
+        }
+        func plan(earliest: Double) -> CrossfadePlan? {
+            CrossfadePlan(
+                seconds: next.seconds, duration: duration, ending: next.ending, nextDuration: next.duration,
+                intro: next.intro, earliest: earliest)
+        }
+        guard let ideal = plan(earliest: 0), elapsed >= ideal.fadeOut.start - 3,
+            let plan = plan(earliest: elapsed + 1)
+        else { return }
+        next.plan = plan
+        next.audio?.setFades(in: plan.fadeIn)
+        deck.audio?.setFades(in: nil, out: plan.fadeOut)
+        // Also drops any audio that was worked on before the fade was set.
+        spare.player.seek(
+            to: CMTime(seconds: plan.fadeIn.start, preferredTimescale: 44_100), toleranceBefore: .zero,
+            toleranceAfter: .zero)
+    }
+
+    /// Hands over to the next song while this one fades out under it.
+    private func startCrossfade(_ next: UpcomingSong, plan: CrossfadePlan) {
+        guard let api, let asset = next.asset, let item = next.item, let queue = nextQueue,
+            queue.current?.id == next.song.id
+        else { return }
+        interacted()
+        cancelItemWork()
+        swap(&deck, &spare)
+        spare.audio?.setMetering(false)
+        fadeEnd = plan.fadeIn.end + 0.3
+        upcoming = nil
+        recoveryAttempts = 0
+        clearPreload()
+        self.queue = queue
+        begin(next.song, at: plan.fadeIn.start)
+        player.play()
+        follow(item, asset: asset, song: next.song, api: api)
+        removeUnusedStreamFiles()
+        updateNowPlaying()
+    }
+
+    /// Puts the end of the current song back to normal, for example after a seek.
+    private func disarmCrossfade() {
+        deck.audio?.setFades()
+        upcoming?.plan = nil
+    }
+
+    /// Stops the previous song, which has faded out or is no longer wanted.
+    private func finishFade() {
+        guard fadeEnd != nil else { return }
+        fadeEnd = nil
+        emptySpare()
+        removeUnusedStreamFiles()
+    }
+
+    private func emptySpare() {
+        spare.player.pause()
+        spare.player.replaceCurrentItem(with: nil)
+        spare.song = nil
+        spare.audio = nil
+    }
+
+    private func removeUnusedStreamFiles() {
+        guard !streamFiles.isEmpty else { return }
+        let assets = [player.currentItem?.asset, spare.player.currentItem?.asset, preloaded?.asset, upcoming?.asset]
+        let unused = streamFiles.subtracting(assets.compactMap { ($0 as? AVURLAsset)?.url })
+        streamFiles.subtract(unused)
+        StreamFiles.remove(unused)
     }
 
     private func loadPreciseTiming(asset: AVAsset, item: AVPlayerItem, playbackID: UUID) {
@@ -573,13 +793,27 @@ final class PlayerStore: ObservableObject {
         preloadNextIfNeeded()
     }
 
-    /// Opens the next track's stream about 20 seconds before this one ends. The file's details are
-    /// ready by the time it starts, which removes most of the pause between streamed tracks.
+    /// Gets the next song ready: for a crossfade, or by opening its stream about 20 seconds before this
+    /// one ends. The file's details are ready by the time it starts, which removes most of the pause
+    /// between streamed tracks.
     private func preloadNextIfNeeded() {
-        guard wantsPlayback, duration > 0, duration - elapsed < 20, let next = queue.upcoming,
-            next.id != current?.id, next.id != preloadSkippedID, let api, downloads.connected
-        else { return }
-        let quality = PlaybackSettings.streamingQuality(onWiFi: downloads.onWiFi)
+        if let fadeEnd, elapsed >= fadeEnd { finishFade() }
+        let crossfade = PlaybackSettings.crossfadeSeconds
+        guard wantsPlayback, error == nil, fadeEnd == nil, duration > 0, let api else { return }
+        // Once a song is ready it stays so, even after a jump back.
+        guard upcoming != nil || duration - elapsed < (crossfade > 0 ? 60 + crossfade : 20) else { return }
+        guard let next = nextQueue?.current else {
+            if upcoming != nil { clearPreload() }
+            return
+        }
+        // A song repeating itself starts over instead of fading into itself.
+        if crossfade > 0, next.id != current?.id {
+            prepareCrossfade(into: next, seconds: crossfade, api: api)
+            return
+        }
+        if upcoming != nil { clearPreload() }
+        guard next.id != current?.id, next.id != preloadSkippedID, downloads.connected else { return }
+        let quality = streamingQuality
         if let preloaded, preloaded.songID == next.id, preloaded.quality == quality.storageValue { return }
         guard downloads.localURL(songID: next.id, instance: api.instance) == nil else {
             preloadSkippedID = next.id
@@ -602,6 +836,13 @@ final class PlayerStore: ObservableObject {
         preloadTask = nil
         preloaded = nil
         preloadSkippedID = nil
+        if let upcoming {
+            upcoming.cancel()
+            self.upcoming = nil
+            deck.audio?.setFades()
+            if fadeEnd == nil { emptySpare() }
+        }
+        removeUnusedStreamFiles()
     }
 
     /// A stream that broke off reconnects by itself and carries on from the same point once the
@@ -665,6 +906,7 @@ final class PlayerStore: ObservableObject {
             publishTimeline()
         }
         player.currentItem?.cancelPendingSeeks()
+        finishFade()
         player.pause()
         canSeek = false
         error = message
@@ -714,7 +956,9 @@ final class PlayerStore: ObservableObject {
     }
 
     deinit {
-        if let periodic { player.removeTimeObserver(periodic) }
+        for deck in [deck, spare] {
+            if let periodic = deck.periodic { deck.player.removeTimeObserver(periodic) }
+        }
         notifications.forEach { NotificationCenter.default.removeObserver($0) }
         artworkTask?.cancel()
         assetTimingTask?.cancel()

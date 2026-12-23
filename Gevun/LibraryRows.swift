@@ -171,20 +171,37 @@ struct DownloadedSongList: View {
     }
 }
 
-/// Artists in a column, each opening its page.
+/// Artists as rows, or as a grid of portraits where there's room, each opening its page.
 struct ArtistList: View {
+    @Environment(\.wideLayout) private var wide
     let artists: [Artist]
     var divided = true
     var body: some View {
-        LazyVStack(spacing: 0) {
-            ForEach(artists) { artist in
-                VStack(spacing: 0) {
-                    NavigationLink {
-                        ArtistDetailView(artist: artist)
-                    } label: {
-                        ArtistRow(artist: artist)
-                    }.buttonStyle(.plain).accessibilityIdentifier("artist-item")
-                    if divided { RowDivider(inset: ArtistRow.dividerInset) }
+        if wide {
+            LazyVGrid(
+                columns: [GridItem(.adaptive(minimum: 140, maximum: 200), spacing: 20, alignment: .top)], spacing: 24
+            ) {
+                ForEach(artists) { artist in
+                    NavigationLink(value: LibraryPage.artist(artist)) {
+                        VStack(spacing: 10) {
+                            ArtworkView(id: artist.coverArt, size: 600, cornerRadius: 0, bordered: false)
+                                .clipShape(Circle())
+                            Text(artist.name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                                .lineLimit(2).multilineTextAlignment(.center)
+                        }
+                        .frame(maxWidth: .infinity).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).hoverEffect(.lift).accessibilityIdentifier("artist-item")
+                }
+            }
+        } else {
+            LazyVStack(spacing: 0) {
+                ForEach(artists) { artist in
+                    VStack(spacing: 0) {
+                        NavigationLink(value: LibraryPage.artist(artist)) { ArtistRow(artist: artist) }
+                            .buttonStyle(.plain).accessibilityIdentifier("artist-item")
+                        if divided { RowDivider(inset: ArtistRow.dividerInset) }
+                    }
                 }
             }
         }

@@ -24,20 +24,25 @@ func friendlyDownloadError(_ error: Error) -> String {
 enum DownloadValidation {
     struct Result { let file: URL; let extensionName: String; let bytes: Int64 }
 
+    /// The extension iOS needs to recognise a song's file, going by its first bytes.
+    static func fileExtension(of song: Song, quality: DownloadQuality, prefix: Data) -> String {
+        guard quality.format == .original else {
+            let isMP4 = prefix.count >= 8 && String(decoding: prefix[4..<8], as: UTF8.self) == "ftyp"
+            return isMP4 && quality.format == .aac ? "m4a" : quality.format.rawValue
+        }
+        let suffix = song.suffix?.lowercased() ?? "audio"
+        let isSafe =
+            !suffix.isEmpty && suffix.count < 9 && suffix.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
+        return isSafe ? suffix : "audio"
+    }
+
     static func check(_ file: URL, job: DownloadJob) async throws -> Result {
         try Task.checkCancellation()
         let handle = try FileHandle(forReadingFrom: file)
         defer { try? handle.close() }
         let prefix = try handle.read(upToCount: 4096) ?? Data()
         if let error = DownloadLibrary.responseError(status: 200, prefix: prefix) { throw DownloadFailure(error) }
-        let isMP4 = prefix.count >= 8 && String(decoding: prefix[4..<8], as: UTF8.self) == "ftyp"
-        let suffix = job.song.suffix?.lowercased() ?? "audio"
-        let safeSuffix =
-            !suffix.isEmpty && suffix.count < 9 && suffix.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
-            ? suffix : "audio"
-        let ext =
-            job.quality.format == .original
-            ? safeSuffix : isMP4 && job.quality.format == .aac ? "m4a" : job.quality.format.rawValue
+        let ext = fileExtension(of: job.song, quality: job.quality, prefix: prefix)
         let typed = file.deletingLastPathComponent().appendingPathComponent("\(job.id.uuidString).staged.\(ext)")
         if file != typed { try FileManager.default.moveItem(at: file, to: typed) }
         let asset = AVURLAsset(url: typed, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])

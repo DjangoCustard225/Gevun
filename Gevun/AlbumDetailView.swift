@@ -39,9 +39,9 @@ struct AlbumDetailView: View {
     private var hasMultipleDiscs: Bool { songs.contains { ($0.discNumber ?? 1) > 1 } }
 
     var body: some View {
-        ArtworkPage(coverArt: displayedAlbum.coverArt ?? album.coverArt, coverCard: true) {
-            albumHeading
-            PlaybackButtons(kind: "album", songs: songs) {
+        ArtworkPage(coverArt: displayedAlbum.coverArt ?? album.coverArt, coverCard: true) { alignment in
+            heading(alignment)
+            PlaybackButtons(kind: "album", songs: songs, alignment: alignment) {
                 FavoriteCircle(id: album.id, starred: displayedAlbum.starred, kind: .album)
             }
         } content: {
@@ -75,7 +75,7 @@ struct AlbumDetailView: View {
                         }
                     }
                 } label: {
-                    Image(systemName: "ellipsis").foregroundStyle(.white)
+                    Image(systemName: "ellipsis").foregroundStyle(.primary)
                 }
                 .disabled(songs.isEmpty).accessibilityLabel("Album actions")
             }
@@ -92,25 +92,26 @@ struct AlbumDetailView: View {
         .sharePresentation()
     }
 
-    private var albumHeading: some View {
+    private func heading(_ alignment: HorizontalAlignment) -> some View {
         // Spaced and sized like Apple Music's album header.
-        VStack(spacing: 0) {
-            Text(displayedAlbum.name).font(.title2.weight(.bold)).foregroundStyle(.white)
+        VStack(alignment: alignment, spacing: 0) {
+            Text(displayedAlbum.name)
+                .font(alignment == .leading ? .largeTitle.weight(.bold) : .title2.weight(.bold)).foregroundStyle(
+                    .primary
+                )
                 .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
             if let artist {
-                NavigationLink {
-                    ArtistDetailView(artist: artist)
-                } label: {
-                    Text(displayedAlbum.artistName).font(.title3).foregroundStyle(.white.opacity(0.9))
+                NavigationLink(value: LibraryPage.artist(artist)) {
+                    Text(displayedAlbum.artistName).font(.title3).foregroundStyle(.primary.opacity(0.9))
                 }.buttonStyle(.plain).padding(.top, 4).accessibilityHint("Open artist page")
             } else {
-                Text(displayedAlbum.artistName).font(.title3).foregroundStyle(.white.opacity(0.9)).padding(.top, 4)
+                Text(displayedAlbum.artistName).font(.title3).foregroundStyle(.primary.opacity(0.9)).padding(.top, 4)
             }
             if !metadata.isEmpty {
-                Text(metadata).font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.6))
+                Text(metadata).font(.footnote.weight(.semibold)).foregroundStyle(.primary.opacity(0.6))
                     .padding(.top, 10)
             }
-        }.multilineTextAlignment(.center).frame(maxWidth: .infinity)
+        }.collectionHeading(alignment)
     }
 
     private var trackList: some View {
@@ -208,7 +209,7 @@ struct AlbumTrackRow: View {
                     }.font(.body).frame(width: 28)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(song.title).font(.body)
-                            .foregroundStyle(interface.currentID == song.id ? theme.accent : .white).lineLimit(2)
+                            .foregroundStyle(interface.currentID == song.id ? theme.accent : .primary).lineLimit(2)
                         if showArtist {
                             Text(song.artistName).font(.caption).foregroundStyle(theme.secondary).lineLimit(1)
                         }

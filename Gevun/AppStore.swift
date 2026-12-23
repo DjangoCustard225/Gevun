@@ -36,7 +36,9 @@ final class AppStore {
     var serverVersion = ""
     var downloadSelection: DownloadSelection?
     /// An album or artist page to slide in on the tab on screen, such as one chosen in the player.
-    var pageRequest: PageRequest?
+    var pageRequest: LibraryPage?
+    /// Lyrics or the queue, to show as the player opens.
+    var playerPanelRequest: PlayerPanel?
     let player: PlayerStore
     let artwork: ArtworkCache
     let downloads: DownloadStore

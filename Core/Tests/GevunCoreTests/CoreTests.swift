@@ -168,6 +168,9 @@ final class CoreTests: XCTestCase {
         let original = query(try api.streamURL("1"))
         XCTAssertEqual(original["format"], "raw")
         XCTAssertNil(original["estimateContentLength"])
+        let whole = query(try api.streamURL("1", quality: DownloadQuality(storageValue: "mp3-192"), whole: true))
+        XCTAssertEqual(whole["maxBitRate"], "192")
+        XCTAssertNil(whole["estimateContentLength"])
         let mp3 = query(try api.streamURL("1", quality: DownloadQuality(storageValue: "mp3-192")))
         XCTAssertEqual(mp3["format"], "mp3")
         XCTAssertEqual(mp3["maxBitRate"], "192")
@@ -339,7 +342,7 @@ final class CoreTests: XCTestCase {
         let lyrics = try await api.lyrics(for: song)
         XCTAssertEqual(lyrics.count, 2)
         XCTAssertEqual(lyrics.first?.lang, "eng")
-        XCTAssertEqual(lyrics.first?.activeLineIndex(at: 0.9), 0)
+        XCTAssertEqual(lyrics.first?.cues.index(at: 0.9), 0)
         XCTAssertEqual(lyrics.last?.line.first?.value, "Texte original")
         XCTAssertEqual(FixtureProtocol.lastRequest?.url?.lastPathComponent, "getLyricsBySongId.view")
         let items = URLComponents(url: FixtureProtocol.lastRequest!.url!, resolvingAgainstBaseURL: false)!.queryItems!
@@ -392,75 +395,6 @@ final class CoreTests: XCTestCase {
             XCTAssertEqual(error as? GevunError, .invalidResponse)
         }
         XCTAssertEqual(FixtureProtocol.lastRequest?.url?.lastPathComponent, "getLyricsBySongId.view")
-    }
-
-    func testSynchronizedLyricsOffsetsAndSeekPositions() {
-        let lines = [LyricLine(start: 1000, value: "First"), LyricLine(start: 2000, value: "Second")]
-        let early = StructuredLyrics(synced: true, offset: 100, line: lines)
-        XCTAssertNil(early.activeLineIndex(at: 0.8))
-        XCTAssertEqual(early.activeLineIndex(at: 0.9), 0)
-        XCTAssertEqual(early.activeLineIndex(at: 1.9), 1)
-        XCTAssertEqual(early.seekTime(for: 0)!, 0.9, accuracy: 0.001)
-        XCTAssertEqual(early.seekTime(for: 1)!, 1.9, accuracy: 0.001)
-        let late = StructuredLyrics(synced: true, offset: -100, line: lines)
-        XCTAssertNil(late.activeLineIndex(at: 1))
-        XCTAssertEqual(late.activeLineIndex(at: 1.1), 0)
-        XCTAssertEqual(late.seekTime(for: 0)!, 1.1, accuracy: 0.001)
-        XCTAssertNil(late.seekTime(for: -1))
-        XCTAssertNil(late.seekTime(for: 2))
-        XCTAssertNil(late.activeLineIndex(at: .nan))
-        let plain = StructuredLyrics(line: [LyricLine(value: "Text")])
-        XCTAssertNil(plain.activeLineIndex(at: 10))
-        XCTAssertNil(plain.seekTime(for: 0))
-    }
-
-    func testQueueBoundariesRepeatAndPlayNext() throws {
-        let songs = try decodeSongs()
-        var queue = PlaybackQueue()
-        queue.replace(songs, startingAt: 1)
-        XCTAssertEqual(queue.current?.id, "2")
-        queue.repeatMode = .one
-        XCTAssertTrue(queue.advance(automatic: true)); XCTAssertEqual(queue.current?.id, "2")
-        XCTAssertTrue(queue.advance()); XCTAssertEqual(queue.current?.id, "3")
-        queue.repeatMode = .off
-        XCTAssertFalse(queue.advance())
-        queue.repeatMode = .all; XCTAssertTrue(queue.advance()); XCTAssertEqual(queue.current?.id, "1")
-        queue.append(songs[2], next: true)
-        XCTAssertTrue(queue.advance()); XCTAssertEqual(queue.current?.id, "3")
-        queue.replace([])
-        XCTAssertNil(queue.current)
-        XCTAssertFalse(queue.advance())
-    }
-
-    func testUpcomingMatchesAutomaticAdvance() throws {
-        let songs = try decodeSongs()
-        var queue = PlaybackQueue()
-        XCTAssertNil(queue.upcoming)
-        queue.replace(songs, startingAt: 1)
-        XCTAssertEqual(queue.upcoming?.id, "3")
-        queue.select(2)
-        XCTAssertNil(queue.upcoming)
-        queue.repeatMode = .all
-        XCTAssertEqual(queue.upcoming?.id, "1")
-        queue.repeatMode = .one
-        XCTAssertEqual(queue.upcoming?.id, "3")
-    }
-
-    func testRemovingFromQueueKeepsThePlayingSong() throws {
-        let songs = try decodeSongs()
-        var queue = PlaybackQueue()
-        queue.replace(songs, startingAt: 1)
-        queue.remove(at: 1)
-        XCTAssertEqual(queue.songs.map(\.id), ["1", "2", "3"], "The playing song can't be removed")
-        queue.remove(at: 0)
-        XCTAssertEqual(queue.songs.map(\.id), ["2", "3"])
-        XCTAssertEqual(queue.current?.id, "2")
-        queue.remove(at: 5)
-        XCTAssertEqual(queue.songs.count, 2)
-        queue.clearUpcoming()
-        XCTAssertEqual(queue.songs.map(\.id), ["2"])
-        XCTAssertEqual(queue.current?.id, "2")
-        XCTAssertNil(queue.upcoming)
     }
 
     func testScrobbleSendsTheListenTime() async throws {

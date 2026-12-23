@@ -301,7 +301,9 @@ public final class NavidromeAPI: @unchecked Sendable {
             [item("id", id), item("submission", "true"), item("time", Int(date.timeIntervalSince1970 * 1000))])
     }
 
-    public func streamURL(_ id: String, quality: DownloadQuality = DownloadQuality()) throws -> URL {
+    /// `whole` is for saving the stream to a file, where an estimated size would cut it short.
+    public func streamURL(_ id: String, quality: DownloadQuality = DownloadQuality(), whole: Bool = false) throws -> URL
+    {
         guard quality.format != .original else {
             return try url("stream", parameters: [item("id", id), item("format", "raw"), item("maxBitRate", 0)])
         }
@@ -310,8 +312,7 @@ public final class NavidromeAPI: @unchecked Sendable {
             "stream",
             parameters: [
                 item("id", id), item("format", quality.format.rawValue), item("maxBitRate", quality.bitrate),
-                item("estimateContentLength", "true"),
-            ])
+            ] + (whole ? [] : [item("estimateContentLength", "true")]))
     }
 
     public func downloadURL(_ id: String, quality: DownloadQuality) throws -> URL {

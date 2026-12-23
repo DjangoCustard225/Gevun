@@ -20,9 +20,7 @@ struct GenresView: View {
                     ContentUnavailableView("No genres", systemImage: "guitars")
                 }
                 ForEach(genres) { genre in
-                    NavigationLink {
-                        GenreAlbumsView(genre: genre.value)
-                    } label: {
+                    NavigationLink(value: LibraryPage.genre(genre.value)) {
                         HStack {
                             Text(genre.value).font(.body).foregroundStyle(.primary).lineLimit(1)
                             Spacer()

@@ -60,6 +60,15 @@ struct SettingsView: View {
             }
             .listRowBackground(theme.surface)
 
+            Section("Playback") {
+                NavigationLink {
+                    CrossfadeSettings()
+                } label: {
+                    Label("Crossfade", systemImage: "play.circle")
+                }
+                ReplayGainPicker()
+            }.listRowBackground(theme.surface)
+
             Section("Appearance") {
                 Picker("Appearance", selection: $appearance) {
                     ForEach(AppearanceMode.allCases) { Text($0.title).tag($0) }
@@ -137,6 +146,57 @@ struct SettingsView: View {
                 store.notice = "Connected to \(api.instance.name) · \(version)"
             } catch { if store.api === api { store.notice = friendlyError(error) } }
         }
+    }
+}
+
+/// Evens out the volume between songs that have ReplayGain tags.
+private struct ReplayGainPicker: View {
+    @Environment(AppStore.self) private var store
+    @AppStorage(PreferenceKey.replayGain) private var mode = ReplayGainMode.off
+
+    var body: some View {
+        Picker(selection: $mode) {
+            ForEach(ReplayGainMode.allCases) { Text($0.title).tag($0) }
+        } label: {
+            Label("ReplayGain", systemImage: "speaker.wave.2")
+        }
+        .pickerStyle(.menu)
+        .onChange(of: mode) { store.player.refreshReplayGain() }
+    }
+}
+
+private struct CrossfadeSettings: View {
+    @Environment(AppStore.self) private var store
+    @Environment(\.appTheme) private var theme
+    @AppStorage(PreferenceKey.crossfadeEnabled) private var crossfade = false
+    @AppStorage(PreferenceKey.crossfadeSeconds) private var seconds = PlaybackSettings.defaultCrossfadeSeconds
+
+    var body: some View {
+        List {
+            Section {
+                Toggle("Crossfade", isOn: $crossfade.animation()).tint(theme.switchTint)
+                    .onChange(of: crossfade) { store.player.refreshCrossfade() }
+                if crossfade {
+                    VStack(alignment: .leading, spacing: 4) {
+                        LabeledContent("Crossfade length") {
+                            Text("\(Int(seconds)) s").monospacedDigit()
+                        }
+                        Slider(value: $seconds, in: PlaybackSettings.crossfadeRange, step: 1) {
+                            Text("Crossfade length")
+                        } minimumValueLabel: {
+                            Text("1 s").font(.caption).foregroundStyle(.secondary)
+                        } maximumValueLabel: {
+                            Text("12 s").font(.caption).foregroundStyle(.secondary)
+                        }
+                        .onChange(of: seconds) { store.player.refreshCrossfade() }
+                        .accessibilityValue("\(Int(seconds)) seconds")
+                    }
+                }
+            }
+            .listRowBackground(theme.surface)
+        }
+        .navigationTitle("Crossfade").navigationBarTitleDisplayMode(.inline)
+        .pageBackground()
     }
 }
 

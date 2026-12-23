@@ -8,6 +8,9 @@ enum PreferenceKey {
     static let scrobbleEnabled = "scrobbleEnabled"
     static let streamQualityWiFi = "streamQualityWiFi"
     static let streamQualityCellular = "streamQualityCellular"
+    static let crossfadeEnabled = "crossfadeEnabled"
+    static let crossfadeSeconds = "crossfadeSeconds"
+    static let replayGain = "replayGain"
     static let hiddenLibrarySections = "hiddenLibrarySections"
     static let librarySectionOrder = "librarySectionOrder"
     static let favoritesOrder = "favoritesOrder"
@@ -27,5 +30,18 @@ enum PlaybackSettings {
     static func streamingQuality(onWiFi: Bool) -> DownloadQuality {
         let key = onWiFi ? PreferenceKey.streamQualityWiFi : PreferenceKey.streamQualityCellular
         return DownloadQuality(storageValue: UserDefaults.standard.string(forKey: key) ?? defaultQuality)
+    }
+
+    static let crossfadeRange: ClosedRange<Double> = 1...12
+    static let defaultCrossfadeSeconds = 4.0
+    /// How long songs overlap, or zero with crossfade off.
+    static var crossfadeSeconds: Double {
+        let defaults = UserDefaults.standard
+        guard defaults.bool(forKey: PreferenceKey.crossfadeEnabled) else { return 0 }
+        let seconds = defaults.object(forKey: PreferenceKey.crossfadeSeconds) as? Double ?? defaultCrossfadeSeconds
+        return min(max(seconds, crossfadeRange.lowerBound), crossfadeRange.upperBound)
+    }
+    static var replayGain: ReplayGainMode {
+        UserDefaults.standard.string(forKey: PreferenceKey.replayGain).flatMap(ReplayGainMode.init) ?? .off
     }
 }

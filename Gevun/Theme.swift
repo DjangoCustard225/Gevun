@@ -21,7 +21,7 @@ extension View {
 
     /// Standard margins for the content of a scrolling page, plus the status-bar tap that scrolls it to the top.
     func scrollPageContent(vertical: CGFloat = 12) -> some View {
-        padding(.horizontal, 16).padding(.vertical, vertical).readingWidth()
+        padding(.horizontal, 16).padding(.vertical, vertical).frame(maxWidth: .infinity)
             .background { NativeScrollToTop().frame(width: 0, height: 0) }
     }
 }

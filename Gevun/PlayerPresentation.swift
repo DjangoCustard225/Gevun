@@ -53,6 +53,14 @@ final class PlayerPresenterController: UIViewController {
         synchronizePresentation()
     }
 
+    /// Keeps the player the window's size as an iPhone unfolds or an iPad window is resized.
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        if let window = view.window, let playerWindow, playerWindow.frame != window.frame {
+            playerWindow.frame = window.frame
+        }
+    }
+
     func setPresented(_ presented: Bool, reduceMotion: Bool) {
         wantsPresentation = presented
         self.reduceMotion = reduceMotion
@@ -242,6 +250,8 @@ private final class PlayerSurfaceController: UIViewController, UIGestureRecogniz
         while let view = ancestor {
             // Seeking owns its complete touch sequence, including vertical drift.
             if view.accessibilityIdentifier == "player.seek" { return false }
+            // Lyrics and the queue scroll beside the controls on wide screens.
+            if view is UIScrollView { return false }
             if view === host.view { break }
             ancestor = view.superview
         }

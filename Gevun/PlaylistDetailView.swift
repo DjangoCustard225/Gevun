@@ -43,9 +43,9 @@ struct PlaylistDetailView: View {
     }
 
     var body: some View {
-        ArtworkPage(coverArt: shown.coverArt, coverCard: true) {
-            heading
-            PlaybackButtons(kind: "playlist", songs: songs) { keepDownloadedButton }
+        ArtworkPage(coverArt: shown.coverArt, coverCard: true) { alignment in
+            heading(alignment)
+            PlaybackButtons(kind: "playlist", songs: songs, alignment: alignment) { keepDownloadedButton }
         } content: {
             if let message { ErrorState(message: message) { Task { await load() } } }
             if loading && detail == nil {
@@ -72,14 +72,15 @@ struct PlaylistDetailView: View {
         .sharePresentation()
     }
 
-    private var heading: some View {
-        VStack(spacing: 10) {
-            Text(shown.name).font(.title2.weight(.bold)).foregroundStyle(.white)
+    private func heading(_ alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: 10) {
+            Text(shown.name).font(alignment == .leading ? .largeTitle.weight(.bold) : .title2.weight(.bold))
+                .foregroundStyle(.primary)
                 .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
             if !caption.isEmpty {
-                Text(caption).font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.6))
+                Text(caption).font(.footnote.weight(.semibold)).foregroundStyle(.primary.opacity(0.6))
             }
-        }.multilineTextAlignment(.center).frame(maxWidth: .infinity)
+        }.collectionHeading(alignment)
     }
 
     private var trackList: some View {
@@ -149,7 +150,7 @@ struct PlaylistDetailView: View {
                 }
             }
         } label: {
-            Image(systemName: "ellipsis").foregroundStyle(.white)
+            Image(systemName: "ellipsis").foregroundStyle(.primary)
         }
         .accessibilityLabel("Playlist actions")
     }

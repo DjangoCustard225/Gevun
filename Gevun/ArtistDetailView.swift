@@ -28,8 +28,8 @@ struct ArtistDetailView: View {
     private var related: [Artist] { info?.relatedArtists(excluding: artist.id) ?? [] }
 
     var body: some View {
-        ArtworkPage(coverArt: detail?.coverArt ?? artist.coverArt) {
-            header
+        ArtworkPage(coverArt: detail?.coverArt ?? artist.coverArt) { alignment in
+            header(alignment)
         } content: {
             VStack(alignment: .leading, spacing: 24) {
                 if topSongsLoading || !topSongs.isEmpty { topSongsSection }
@@ -66,11 +66,14 @@ struct ArtistDetailView: View {
         .sharePresentation()
     }
 
-    private var header: some View {
+    private func header(_ alignment: HorizontalAlignment) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(detail?.name ?? artist.name).font(.title2.weight(.bold)).foregroundStyle(.primary)
-                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity).accessibilityAddTraits(.isHeader)
+            Text(detail?.name ?? artist.name)
+                .font(alignment == .leading ? .largeTitle.weight(.bold) : .title2.weight(.bold)).foregroundStyle(
+                    .primary
+                )
+                .fixedSize(horizontal: false, vertical: true).collectionHeading(alignment)
+                .accessibilityAddTraits(.isHeader)
             about
         }
     }
@@ -233,9 +236,7 @@ struct ArtistDetailView: View {
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: 16) {
                     ForEach(related) { value in
-                        NavigationLink {
-                            ArtistDetailView(artist: value)
-                        } label: {
+                        NavigationLink(value: LibraryPage.artist(value)) {
                             VStack(spacing: 8) {
                                 ArtworkView(id: value.coverArt, size: 300, cornerRadius: 56)
                                     .frame(width: 112, height: 112).clipShape(Circle())

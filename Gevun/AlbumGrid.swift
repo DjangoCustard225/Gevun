@@ -26,18 +26,16 @@ struct AlbumGrid: View {
             alignment: .leading, spacing: 16
         ) {
             ForEach(albums) { album in
-                NavigationLink {
-                    AlbumDetailView(album: album, downloadedOnly: downloadedOnly)
-                } label: {
+                NavigationLink(value: LibraryPage.album(album, downloadedOnly: downloadedOnly)) {
                     AlbumCard(album: album)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).hoverEffect(.lift)
                 .accessibilityIdentifier("album-card")
                 .contextMenu {
                     // Tapping a custom preview only closes the menu, so this opens the album instead.
                     if let openAlbum {
                         Button("Go to Album", systemImage: "info.circle") {
-                            openAlbum(AlbumRoute(album: album, downloadedOnly: downloadedOnly))
+                            openAlbum(album, downloadedOnly)
                         }
                     }
                     AlbumActions(album: album, downloadedOnly: downloadedOnly)
