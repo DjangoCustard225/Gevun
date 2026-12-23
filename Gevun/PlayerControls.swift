@@ -1,3 +1,4 @@
+import AVKit
 import SwiftUI
 
 /// Shrinks a button slightly while it's pressed.
@@ -15,6 +16,20 @@ struct PlayerButtonStyle: ButtonStyle {
             )
             .onChange(of: pressed) { _, pressed in if pressed { onPress?() } }
     }
+}
+
+/// Apple's AirPlay button, which opens the system's list of speakers and lights up while one is playing.
+struct AirPlayButton: UIViewRepresentable {
+    let accent: Color
+
+    func makeUIView(context: Context) -> AVRoutePickerView {
+        let view = AVRoutePickerView()
+        view.tintColor = .white.withAlphaComponent(0.8)
+        view.prioritizesVideoDevices = false
+        return view
+    }
+
+    func updateUIView(_ view: AVRoutePickerView, context: Context) { view.activeTintColor = UIColor(accent) }
 }
 
 extension View {

@@ -91,18 +91,29 @@ struct FavoriteButton: View {
     }
 }
 
-/// The round favourite button beside an album's Play button, filled while it's a favourite.
+/// The round favourite button beside an album's Play button.
 struct FavoriteCircle: View {
+    let id: String
+    let starred: String?
+    let kind: FavoriteKind
+    var body: some View {
+        FavoriteToggle(id: id, starred: starred, kind: kind) { GlassCircle(symbol: $0) }
+    }
+}
+
+/// A star that's filled while something is a favourite. `label` draws the symbol it's given.
+struct FavoriteToggle<Label: View>: View {
     @Environment(AppStore.self) private var store
     let id: String
     let starred: String?
     let kind: FavoriteKind
+    @ViewBuilder let label: (String) -> Label
     var body: some View {
         let favorite = store.isFavorite(id, starred: starred)
         Button {
             Task { await store.setFavorite(!favorite, id: id, kind: kind) }
         } label: {
-            GlassCircle(symbol: favorite ? "star.fill" : "star")
+            label(favorite ? "star.fill" : "star")
                 .contentTransition(.symbolEffect(.replace))
         }
         .buttonStyle(.plain)

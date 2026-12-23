@@ -248,7 +248,7 @@ private struct PlaybackModes: View {
             capsule("Repeat", on: mode != .off, value: mode.rawValue) {
                 store.player.cycleRepeat()
             } icon: {
-                Image(systemName: mode == .one ? "repeat.1" : "repeat").contentTransition(.symbolEffect(.replace))
+                RepeatIcon(mode: mode)
             }
             capsule("Crossfade", on: crossfade) {
                 crossfade.toggle()
@@ -271,6 +271,22 @@ private struct PlaybackModes: View {
         .buttonStyle(PlayerButtonStyle())
         .accessibilityLabel(label).accessibilityValue(value ?? (on ? "On" : "Off"))
         .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// The repeat symbol, drawn again stroke by stroke each time the mode changes.
+private struct RepeatIcon: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let mode: RepeatMode
+
+    var body: some View {
+        ZStack {
+            Image(systemName: mode == .one ? "repeat.1" : "repeat").id(mode)
+                // The old symbol leaves at once, so the two never fade through each other.
+                .transition(
+                    reduceMotion
+                        ? .identity : .asymmetric(insertion: .init(.symbolEffect(.drawOn)), removal: .identity))
+        }.animation(.default, value: mode)
     }
 }
 

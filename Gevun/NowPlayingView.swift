@@ -21,7 +21,7 @@ struct NowPlayingView: View {
     let motion: PlayerDismissalMotion
     let onClose: (CGFloat) -> Void
     @Environment(\.appTheme) private var theme
-    @ScaledMetric(relativeTo: .body) private var metadataHeight: CGFloat = 94
+    @ScaledMetric(relativeTo: .title3) private var scaledHeadingHeight: CGFloat = 56
     @ScaledMetric(relativeTo: .caption) private var playbackErrorHeight: CGFloat = 76
     @State private var panel: PlayerPanel?
     /// The panel that's open, or the last one, which stays in place while it fades out.
@@ -39,6 +39,8 @@ struct NowPlayingView: View {
     @State private var artistError: String?
 
     private var isOpen: Bool { panel != nil }
+    /// The title and artist on iPhone, whose text stops growing at the largest standard size.
+    private var headingHeight: CGFloat { min(72, scaledHeadingHeight) }
 
     var body: some View {
         GeometryReader { geometry in
@@ -124,20 +126,23 @@ struct NowPlayingView: View {
 
     // MARK: Layouts
 
-    /// iPhone held upright: the artwork above the controls. The queue opens above the playback buttons, and
-    /// the seek bar moves down to make room. Lyrics take the whole screen, and the controls return once they close.
+    /// iPhone held upright: the artwork, the song and its controls, spread out where there's room. The queue
+    /// opens above the seek bar. Lyrics take the whole screen, and the controls return once they close.
     private func column(_ song: Song, size: CGSize) -> some View {
         let insets = safeAreaInsets, top = insets.top + 4
         let width = min(640, size.width - 24 - insets.leading - insets.trailing)
         let left = insets.leading + (size.width - insets.leading - insets.trailing - width) / 2
         let error = interface.error == nil ? 0 : playbackErrorHeight + 12
         let body = max(0, size.height - insets.top - insets.bottom - 80)
-        let side = max(0, min(width, body - metadataHeight - 44 - 72 - 36 - error))
-        let seekTop = top + side + 12, namesTop = seekTop + 44 + 12, transportTop = namesTop + metadataHeight + 12
+        let controls = headingHeight + 44 + 72 + error
+        let side = max(0, min(width, body - controls - 36))
+        let gap = 12 + min(20, max(0, body - controls - 36 - side) / 4)
+        let headingTop = top + side + gap, seekTop = headingTop + headingHeight + gap
+        let transportTop = seekTop + 44 + gap
         let openTop = top + 12, thumbnail: CGFloat = 72, panelLeft = left + 12, panelWidth = width - 24
-        let openSeekTop = transportTop - 44 - 4, panelTop = openTop + thumbnail + 14
+        let panelTop = openTop + thumbnail + 14
         let lyricsHeight = max(0, size.height - panelTop + Self.panelFade)
-        let queueHeight = max(0, openSeekTop - panelTop + Self.panelFade), showsLyrics = panel == .lyrics
+        let queueHeight = max(0, seekTop - panelTop + Self.panelFade), showsLyrics = panel == .lyrics
         return ZStack(alignment: .topLeading) {
             Color.clear
             panels(showsModes: true, queueHeight: queueHeight)
@@ -157,23 +162,13 @@ struct NowPlayingView: View {
                 .accessibilityLabel(shownPanel == .lyrics ? "Close lyrics" : "Close play queue")
                 .offset(x: isOpen ? panelLeft : left + (width - side) / 2, y: isOpen ? openTop : top)
                 .animation(move, value: isOpen)
-            heading(song, compact: true, roomy: false).frame(width: max(0, panelWidth - thumbnail - 13), height: 56)
-                .opacity(isOpen ? 1 : 0).animation(fade(in: isOpen, delay: 0.2), value: isOpen)
-                .allowsHitTesting(isOpen).accessibilityHidden(!isOpen)
-                // Moves the names as one, or they would travel with the delay meant only for their fade.
-                .geometryGroup()
-                .offset(x: panelLeft + thumbnail + 13, y: isOpen ? openTop + (thumbnail - 56) / 2 : top + side - 28)
-                .animation(move, value: isOpen)
+            headings(
+                song, roomy: false, width: panelWidth, inset: thumbnail + 13, height: headingHeight,
+                closedAt: headingTop, openAt: openTop + (thumbnail - headingHeight) / 2
+            ).offset(x: panelLeft)
             ZStack(alignment: .top) {
                 Color.clear.allowsHitTesting(false)
-                PlayerSeekView()
-                    .offset(y: panel == .queue ? openSeekTop : seekTop).animation(move, value: panel)
-                names(song, large: false)
-                    .opacity(isOpen ? 0 : 1)
-                    // Gone before the seek bar slides over them.
-                    .animation(isOpen ? .easeOut(duration: 0.07) : fade(in: true, delay: 0.15), value: isOpen)
-                    .allowsHitTesting(!isOpen).accessibilityHidden(isOpen)
-                    .offset(y: namesTop)
+                PlayerSeekView().offset(y: seekTop)
                 VStack(spacing: 12) {
                     transportControls
                     playbackError
@@ -216,7 +211,7 @@ struct NowPlayingView: View {
                 .offset(x: isOpen ? left : insets.leading + (width - side) / 2, y: top)
                 .animation(move, value: isOpen)
             headings(
-                song, width: content, inset: thumbnail + 16, height: headingHeight, closedAt: headingTop,
+                song, roomy: true, width: content, inset: thumbnail + 16, height: headingHeight, closedAt: headingTop,
                 openAt: top + (thumbnail - headingHeight) / 2
             ).offset(x: left)
             largeControls.frame(width: content, height: controls, alignment: .top).offset(x: left, y: controlsTop)
@@ -245,7 +240,7 @@ struct NowPlayingView: View {
                     .mask { PanelFade() }
                     .offset(x: -Self.panelMargin, y: heading)
                 headings(
-                    song, width: side, inset: 0, height: heading, closedAt: closed, openAt: 0)
+                    song, roomy: true, width: side, inset: 0, height: heading, closedAt: closed, openAt: 0)
                 largeControls.frame(width: side, height: controls, alignment: .top)
                     .offset(y: isOpen ? column - controls : closed + heading + 28)
                     .animation(move, value: isOpen)
@@ -272,8 +267,8 @@ struct NowPlayingView: View {
             .frame(width: panes.content.width, height: panes.content.height)
             .offset(x: panes.content.minX, y: panes.content.minY)
             VStack(spacing: 12) {
+                heading(song, compact: false, roomy: false).frame(height: headingHeight).padding(.horizontal, 12)
                 PlayerSeekView()
-                names(song, large: true)
                 transportControls
                 playbackError
                 bottomControls
@@ -346,13 +341,14 @@ struct NowPlayingView: View {
     /// The title below the artwork and the smaller one beside it. They travel together, one fading into
     /// the other on the way.
     private func headings(
-        _ song: Song, width: CGFloat, inset: CGFloat, height: CGFloat, closedAt: CGFloat, openAt: CGFloat
+        _ song: Song, roomy: Bool, width: CGFloat, inset: CGFloat, height: CGFloat, closedAt: CGFloat,
+        openAt: CGFloat
     ) -> some View {
         ZStack(alignment: .topTrailing) {
-            heading(song, compact: false, roomy: true).frame(width: width, height: height)
+            heading(song, compact: false, roomy: roomy).frame(width: width, height: height)
                 .opacity(isOpen ? 0 : 1).animation(fade(in: !isOpen, delay: 0.15), value: isOpen)
                 .allowsHitTesting(!isOpen).accessibilityHidden(isOpen)
-            heading(song, compact: true, roomy: true).frame(width: max(0, width - inset), height: height)
+            heading(song, compact: true, roomy: roomy).frame(width: max(0, width - inset), height: height)
                 .opacity(isOpen ? 1 : 0).animation(fade(in: isOpen, delay: 0.2), value: isOpen)
                 .allowsHitTesting(isOpen).accessibilityHidden(!isOpen)
         }
@@ -362,9 +358,14 @@ struct NowPlayingView: View {
         .animation(move, value: isOpen)
     }
 
+    /// The title and artist with the song's buttons beside them, as in Apple Music. It's `compact` beside the
+    /// small artwork, where the favourite button leaves its room to the title, and `roomy` on larger screens.
     private func heading(_ song: Song, compact: Bool, roomy: Bool) -> some View {
-        let title: Font = compact ? (roomy ? .title2.weight(.bold) : .headline) : .largeTitle.weight(.bold)
-        let artist: Font = compact ? (roomy ? .body : .subheadline) : .title2
+        let title: Font =
+            compact
+            ? (roomy ? .title2.weight(.bold) : .headline)
+            : roomy ? .largeTitle.weight(.bold) : .title3.weight(.semibold)
+        let artist: Font = compact ? (roomy ? .body : .subheadline) : roomy ? .title2 : .title3
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(song.title).font(title).minimumScaleFactor(0.85)
@@ -374,7 +375,19 @@ struct NowPlayingView: View {
                     Text(song.artistName).font(artist).foregroundStyle(.white.opacity(0.65))
                 }.disabled(openingArtist).accessibilityHint("Open artist page")
             }.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-            menu(for: song).background(.white.opacity(roomy ? 0.12 : 0), in: .circle)
+            HStack(spacing: roomy ? 12 : 4) {
+                if !compact {
+                    FavoriteToggle(id: song.id, starred: song.starred, kind: .song) { symbol in
+                        Image(systemName: symbol).font(roomy ? .body : .title3).frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    // Otherwise a song change would look and feel like a tap on the star.
+                    .id(song.id)
+                    .background(.white.opacity(roomy ? 0.12 : 0), in: .circle)
+                }
+                menu(for: song).font(compact || roomy ? .body : .title3).background(
+                    .white.opacity(roomy ? 0.12 : 0), in: .circle)
+            }
         }
         .buttonStyle(.plain).foregroundStyle(.white)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
@@ -389,29 +402,6 @@ struct NowPlayingView: View {
                 panelButton("Queue", symbol: "list.bullet", value: .queue)
             }
         }.buttonStyle(.plain).foregroundStyle(.white)
-    }
-
-    /// The artist, title and album on iPhone.
-    private func names(_ song: Song, large: Bool) -> some View {
-        VStack(spacing: 4) {
-            Button {
-                artistTask = Task { await openArtist(song) }
-            } label: {
-                Text(song.artistName).font(large ? .title3 : .body).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
-            }.buttonStyle(.plain).disabled(openingArtist).accessibilityHint("Open artist page")
-            Text(song.title).font(large ? .title2.weight(.bold) : .headline.weight(.bold)).lineLimit(2)
-            if let albumName = song.album, !albumName.isEmpty {
-                Button {
-                    if let destination = store.albumPage(for: song) {
-                        open(.album(destination))
-                    }
-                } label: {
-                    Text(albumName).font(large ? .title3 : .body).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
-                }.buttonStyle(.plain).disabled(song.albumId == nil)
-                    .accessibilityHint("Open album page")
-            }
-        }.multilineTextAlignment(.center).frame(maxWidth: .infinity)
-            .frame(height: large ? metadataHeight * 1.3 : metadataHeight)
     }
 
     private var transportControls: some View {
@@ -451,13 +441,7 @@ struct NowPlayingView: View {
     private var bottomControls: some View {
         HStack(spacing: 24) {
             panelTextButton("Lyrics", hint: "lyrics", value: .lyrics)
-            Button {
-                player.cycleRepeat()
-            } label: {
-                Image(systemName: interface.queue.repeatMode == .one ? "repeat.1" : "repeat").font(.title3)
-                    .foregroundStyle(interface.queue.repeatMode == .off ? .white.opacity(0.7) : theme.accent)
-                    .frame(width: 44, height: 44)
-            }.accessibilityLabel("Repeat").accessibilityValue(interface.queue.repeatMode.rawValue)
+            AirPlayButton(accent: theme.accent).frame(width: 44, height: 44)
             panelTextButton("Queue", hint: "play queue", value: .queue)
         }.buttonStyle(.plain).frame(maxWidth: 300)
     }
@@ -576,7 +560,7 @@ struct NowPlayingView: View {
             SongPageActions(song: song) { page in if interface.expanded { open(page) } }
             SongActions(song: song)
         } label: {
-            Image(systemName: "ellipsis").font(.body).frame(width: 44, height: 44).contentShape(Rectangle())
+            Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .accessibilityLabel("Actions for \(song.title)")
     }
