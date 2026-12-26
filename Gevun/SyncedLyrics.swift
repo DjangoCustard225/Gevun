@@ -1,10 +1,12 @@
 import Combine
+import CoreImage
 import GevunCore
 import SwiftUI
 import UIKit
 
-/// Synced lyrics that flow with the song. Every line follows on its own spring, and lines further ahead
-/// react a little later. Core Animation runs the springs, so they stay smooth whatever the app is doing.
+/// Synced lyrics that flow with the song like Apple Music's, whose motion was measured frame by frame. Every
+/// line follows on the same spring, each a moment after the one above. Core Animation runs the springs, so
+/// they stay smooth whatever the app is doing.
 struct SyncedLyrics: UIViewRepresentable {
     let lyrics: StructuredLyrics
     /// Changes whenever `lyrics` does.
@@ -23,12 +25,9 @@ struct SyncedLyrics: UIViewRepresentable {
 }
 
 final class SyncedLyricsView: UIScrollView, UIScrollViewDelegate {
-    /// Where the current line rests, as a fraction of the height. The first lines start at the top and light
-    /// up on their way down to it, so a song never opens on an empty space.
-    private static let focus: CGFloat = 0.36
-    private static let lineGap: CGFloat = 22
-    /// Lines light up a touch early, which reads as exactly on time.
-    private static let lead = 0.18
+    /// How far below the top edge the current line rests, in lines of text. The first lines start at the top
+    /// and light up on their way down to it, so a song never opens on an empty space.
+    private static let focus: CGFloat = 1.8
     /// After scrolling by hand, the lyrics wait this long before following the song again.
     private static let handsOff: TimeInterval = 4
 
@@ -88,7 +87,7 @@ final class SyncedLyricsView: UIScrollView, UIScrollViewDelegate {
         cues = lyrics.cues
         rows = cues.map { cue in
             guard let text = cue.text else { return LyricPause() }
-            let row = LyricRow(text: text)
+            let row = LyricRow(text: text, words: cue.words)
             row.addAction(UIAction { [weak self] _ in self?.select(cue) }, for: .touchUpInside)
             return row
         }
@@ -112,12 +111,15 @@ final class SyncedLyricsView: UIScrollView, UIScrollViewDelegate {
         // The last line can rest where the current one does.
         contentInset.bottom = rows.isEmpty ? 0 : max(0, resting(rows.count - 1) + bounds.height - contentSize.height)
         follow(animated: false)
+        hideDistantRows()
+        softenNearRows()
     }
 
     private func layoutRows() {
         let margin = NowPlayingView.panelMargin, width = max(0, bounds.width - 2 * margin)
         let size = UIFontMetrics(forTextStyle: .title1)
-            .scaledValue(for: min(40, max(26, width / 12.6)), compatibleWith: traitCollection)
+            .scaledValue(for: min(48, max(28, width / 11)), compatibleWith: traitCollection)
+        let gap = (size * 0.95).rounded()
         var top: CGFloat = 0
         for row in rows {
             let height: CGFloat
@@ -130,9 +132,9 @@ final class SyncedLyricsView: UIScrollView, UIScrollViewDelegate {
             // Not `frame`, which would undo a line's transform.
             row.bounds.size = CGSize(width: width, height: height)
             row.center = CGPoint(x: margin + width / 2, y: top + height / 2)
-            top += height + Self.lineGap
+            top += height + gap
         }
-        contentSize = CGSize(width: bounds.width, height: max(0, top - Self.lineGap))
+        contentSize = CGSize(width: bounds.width, height: max(0, top - gap))
     }
 
     /// The scroll position with the first line at the top. The dots of an intro give up their space once it's over.
@@ -143,16 +145,32 @@ final class SyncedLyricsView: UIScrollView, UIScrollViewDelegate {
 
     /// The scroll position that puts a line where the current one rests.
     private func resting(_ index: Int) -> CGFloat {
-        let row = rows[index], line = (rows.first { $0 is LyricRow } as? LyricRow)?.lineHeight ?? 0
-        let offset = row.frame.minY + min(row.bounds.height, line * 2) / 2 - bounds.height * Self.focus
-        return max(top, offset.rounded())
+        let line = (rows.first { $0 is LyricRow } as? LyricRow)?.lineHeight ?? 0
+        return max(top, (rows[index].frame.minY - line * Self.focus).rounded())
+    }
+
+    /// Leaves out lines more than a screen away, so the system needn't draw or animate a whole song at once.
+    /// VoiceOver can only reach lines that are there.
+    private func hideDistantRows() {
+        let near = bounds.insetBy(dx: 0, dy: -bounds.height), all = UIAccessibility.isVoiceOverRunning
+        for row in rows {
+            let hidden = !all && (row.center.y + row.bounds.height / 2 < near.minY || row.center.y > near.maxY)
+            if row.isHidden != hidden { row.isHidden = hidden }
+        }
+    }
+
+    /// Has the lines on screen ready to blur, and the others give up their pictures.
+    private func softenNearRows() {
+        guard following else { return }
+        let near = bounds.insetBy(dx: 0, dy: -bounds.height / 2)
+        for case let row as LyricRow in rows { row.isSoftened = near.intersects(row.frame) }
     }
 
     // MARK: Following the song
 
     private func update(at seconds: Double, animated: Bool) {
         guard !cues.isEmpty else { return }
-        let animated = animated && isShowing, now = seconds + Self.lead
+        let animated = animated && isShowing
         if !following, player.isPlaying, !isTracking, !isDecelerating,
             Date().timeIntervalSince(lastTouched) >= Self.handsOff
         {
@@ -160,9 +178,9 @@ final class SyncedLyricsView: UIScrollView, UIScrollViewDelegate {
             follow(animated: animated)
             light(animated: animated)
         }
-        var index = cues.index(at: now)
+        var index = cues.index(at: seconds)
         // The clock can read slightly behind the moment a line was due.
-        if let current, index == (current == 0 ? nil : current - 1), cues[current].start - now < 0.06 {
+        if let current, index == (current == 0 ? nil : current - 1), cues[current].arrival - seconds < 0.06 {
             index = current
         }
         if index != current {
@@ -173,9 +191,14 @@ final class SyncedLyricsView: UIScrollView, UIScrollViewDelegate {
         }
         if let current, let pause = rows[current] as? LyricPause {
             pause.isActive = isShowing && player.isPlaying && !UIAccessibility.isReduceMotionEnabled
-            pause.show(cues[current].progress(at: now), animated: animated)
+            pause.show(cues[current].progress(at: seconds + LyricCue.lead), animated: animated)
         }
+        sing(at: seconds, playing: player.isPlaying)
         schedule(after: seconds)
+    }
+
+    private func sing(at seconds: Double, playing: Bool) {
+        (current.map { rows[$0] } as? LyricRow)?.sing(at: seconds, playing: playing && isShowing)
     }
 
     /// The clock only ticks ten times a second, so a line due before its next tick gets a timer.
@@ -184,7 +207,7 @@ final class SyncedLyricsView: UIScrollView, UIScrollViewDelegate {
         nextLine = nil
         let next = (current ?? -1) + 1
         guard isShowing, player.isPlaying, next < cues.count else { return }
-        let due = cues[next].start - Self.lead, wait = due - seconds
+        let due = cues[next].arrival, wait = due - seconds
         guard wait > 0, wait < 0.15 else { return }
         let item = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated { self?.update(at: due, animated: true) }
@@ -197,6 +220,7 @@ final class SyncedLyricsView: UIScrollView, UIScrollViewDelegate {
         if !playing { nextLine?.cancel() }
         (current.map { rows[$0] } as? LyricPause)?.isActive =
             playing && isShowing && !UIAccessibility.isReduceMotionEnabled
+        sing(at: player.elapsed, playing: playing)
     }
 
     /// Scrolls to the current line at once, then lets every line catch up from where it was.
@@ -206,6 +230,8 @@ final class SyncedLyricsView: UIScrollView, UIScrollViewDelegate {
         guard abs(distance) > 0.5 else { return }
         let animated = animated && !UIAccessibility.isReduceMotionEnabled
         setContentOffset(CGPoint(x: 0, y: new), animated: false)
+        hideDistantRows()
+        softenNearRows()
         guard animated else {
             rows.forEach { $0.layer.removeAllAnimations() }
             return
@@ -217,10 +243,13 @@ final class SyncedLyricsView: UIScrollView, UIScrollViewDelegate {
                 frame.maxY > old && frame.minY < old + bounds.height
                     || frame.maxY > new && frame.minY < new + bounds.height
             else { continue }
-            let lag = CGFloat(min(9, max(0, index - (current ?? 0))))
             let spring = CASpringAnimation(keyPath: "position.y")
-            spring.stiffness = 150 / (1 + lag * 0.16)
-            spring.damping = 2 * spring.stiffness.squareRoot() * 0.92
+            spring.stiffness = 72
+            spring.damping = 13.2
+            // Lines below the current one set off one after another, and wait where they were until then.
+            spring.beginTime =
+                row.layer.convertTime(CACurrentMediaTime(), from: nil) + 0.05 * Double(max(0, index - (current ?? 0)))
+            spring.fillMode = .backwards
             spring.fromValue = distance
             spring.toValue = 0
             // Added to any spring still running, so lines that change quickly stay fluid.
@@ -230,28 +259,33 @@ final class SyncedLyricsView: UIScrollView, UIScrollViewDelegate {
         }
     }
 
-    /// Lines get quieter with their distance from the current one. While scrolling by hand all can be read.
+    /// Only the current line is bright and sharp. The next one is a little out of focus and the rest more so.
+    /// While scrolling by hand all can be read.
     private func light(animated: Bool) {
-        let changes = { [self] in
-            for (index, row) in rows.enumerated() {
-                let far = CGFloat(max(0, abs(index - (current ?? 0)) - 1))
-                (row as? LyricRow)?.light = index == current ? 1 : following ? max(0.14, 0.44 - far * 0.045) : 0.62
+        func light(_ hidden: Bool) {
+            for (index, row) in rows.enumerated() where row.isHidden == hidden {
+                let ahead = index - (current ?? -1)
+                (row as? LyricRow)?.look =
+                    ahead == 0
+                    ? .current
+                    : !following ? .init(light: 0.62) : .init(light: ahead > 0 ? 0.36 : 0.3, blur: ahead == 1 ? 1 : 2)
                 if index == current {
                     row.accessibilityTraits.insert(.selected)
                 } else {
                     row.accessibilityTraits.remove(.selected)
                 }
                 if let pause = row as? LyricPause, index != current {
-                    pause.show(index < current ?? 0 ? 1 : 0, animated: animated)
+                    pause.show(index < current ?? 0 ? 1 : 0, animated: animated && !hidden)
                 }
             }
         }
+        UIView.performWithoutAnimation { light(true) }
         if animated {
             UIView.animate(
-                springDuration: 0.57, bounce: 0, options: [.allowUserInteraction, .beginFromCurrentState],
-                animations: changes)
+                springDuration: 0.35, bounce: 0, options: [.allowUserInteraction, .beginFromCurrentState]
+            ) { light(false) }
         } else {
-            UIView.performWithoutAnimation(changes)
+            UIView.performWithoutAnimation { light(false) }
         }
     }
 
@@ -267,6 +301,7 @@ final class SyncedLyricsView: UIScrollView, UIScrollViewDelegate {
     override func touchesShouldCancel(in view: UIView) -> Bool { true }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        if isTracking || isDecelerating { hideDistantRows() }
         let scrolled = contentOffset.y > top + 4
         guard scrolled != isScrolled else { return }
         isScrolled = scrolled
@@ -291,22 +326,56 @@ final class SyncedLyricsView: UIScrollView, UIScrollViewDelegate {
 
 /// A line of lyrics. Tapping it plays the song from there.
 private final class LyricRow: UIControl {
+    struct Look: Equatable {
+        static let current = Look(light: 1, isCurrent: true)
+        var light: CGFloat
+        /// 0 for sharp, or which of the blurred pictures shows.
+        var blur = 0
+        var isCurrent = false
+    }
+
+    /// How bright the words of the current line are before they're sung.
+    private static let unsung: CGFloat = 0.5
+
+    private let text: String
+    private let words: [LyricCue.Word]
     private let label = UILabel()
-    private(set) var lineHeight: CGFloat = 0
-    var light: CGFloat = 1 { didSet { label.alpha = isHighlighted ? 1 : light } }
+    /// The same text again, uncovered as it's sung. Only for lines whose words have times.
+    private var sung: SungText?
+    private var pictures: [UIImageView] = []
+    private var softening: Task<Void, Never>?
+    private var type: LyricType?
+    var lineHeight: CGFloat { type?.lineHeight ?? 0 }
+
+    var look = Look(light: 1) {
+        didSet {
+            guard look != oldValue else { return }
+            if look.isCurrent, !words.isEmpty, sung == nil { addSungText() }
+            apply()
+        }
+    }
+
+    /// Whether the line has its blurred pictures, which take up memory.
+    var isSoftened = false {
+        didSet {
+            guard isSoftened != oldValue else { return }
+            soften()
+        }
+    }
 
     override var isHighlighted: Bool {
         didSet {
             guard isHighlighted != oldValue else { return }
             UIView.animate(withDuration: 0.15, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
-                self.label.alpha = self.isHighlighted ? 1 : self.light
+                self.apply()
             }
         }
     }
 
-    init(text: String) {
+    init(text: String, words: [LyricCue.Word]) {
+        self.text = text
+        self.words = words
         super.init(frame: .zero)
-        label.text = text
         label.numberOfLines = 0
         addSubview(label)
         isAccessibilityElement = true
@@ -317,25 +386,297 @@ private final class LyricRow: UIControl {
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
+    private func apply() {
+        let blur = isHighlighted || look.blur > pictures.count ? 0 : look.blur
+        let isSinging = look.isCurrent && sung != nil
+        label.alpha = blur > 0 ? 0 : isHighlighted ? 1 : isSinging ? Self.unsung : look.light
+        for (index, picture) in pictures.enumerated() { picture.alpha = blur == index + 1 ? look.light : 0 }
+        sung?.alpha = isSinging ? 1 : 0
+    }
+
     /// Sets the text in a size and returns its height.
     func fit(size: CGFloat, width: CGFloat) -> CGFloat {
-        lineHeight = (size * 1.28).rounded()
-        let font = UIFont.systemFont(ofSize: size, weight: .bold), style = NSMutableParagraphStyle()
-        style.minimumLineHeight = lineHeight
-        style.maximumLineHeight = lineHeight
-        style.lineBreakStrategy = .standard
-        label.attributedText = NSAttributedString(
-            string: label.text ?? "",
-            attributes: [
-                .font: font, .foregroundColor: UIColor.white, .paragraphStyle: style,
-                .baselineOffset: (lineHeight - font.lineHeight) / 2,
-            ])
-        return label.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height.rounded(.up)
+        let type = LyricType(text: text, size: size, width: width)
+        self.type = type
+        label.attributedText = type.attributed
+        if sung != nil {
+            sung?.removeFromSuperview()
+            sung = nil
+            if look.isCurrent { addSungText() }
+        }
+        soften()
+        apply()
+        return type.height
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         label.frame = bounds
+        sung?.frame = bounds
+    }
+
+    // MARK: Words
+
+    private func addSungText() {
+        guard let type else { return }
+        let sung = SungText(type: type, words: words)
+        UIView.performWithoutAnimation {
+            sung.frame = CGRect(x: 0, y: 0, width: type.width, height: type.height)
+            sung.alpha = 0
+            addSubview(sung)
+        }
+        self.sung = sung
+    }
+
+    func sing(at seconds: Double, playing: Bool) { sung?.sing(at: seconds, playing: playing) }
+
+    // MARK: Blur
+
+    /// Draws the blurred pictures off the main thread. The sharp text stands in until they're there.
+    private func soften() {
+        softening?.cancel()
+        pictures.forEach { $0.removeFromSuperview() }
+        pictures = []
+        guard isSoftened, let type else {
+            apply()
+            return
+        }
+        softening = Task { [weak self] in
+            let blurred = await type.blurred()
+            guard !Task.isCancelled, let self else { return }
+            pictures = blurred.map { picture in
+                let view = UIImageView(image: picture.image)
+                view.frame = CGRect(x: 0, y: 0, width: type.width, height: type.height)
+                    .insetBy(dx: -picture.margin, dy: -picture.margin)
+                view.alpha = 0
+                self.addSubview(view)
+                return view
+            }
+            UIView.animate(withDuration: 0.2, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
+                self.apply()
+            }
+        }
+    }
+}
+
+/// How a line of lyrics is set. It breaks the lines itself, so the sharp text, the blurred pictures and the
+/// words as they're sung all agree on where each word is.
+private struct LyricType: Sendable {
+    let size: CGFloat
+    let width: CGFloat
+    let lineHeight: CGFloat
+    let height: CGFloat
+    /// The text with a break at the end of each line.
+    private let broken: String
+
+    init(text: String, size: CGFloat, width: CGFloat) {
+        self.size = size
+        self.width = width
+        lineHeight = (size * 1.28).rounded()
+        var lines: [String] = []
+        Self.layout(text, size: size, width: width) { layout, storage in
+            layout.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: layout.numberOfGlyphs)) {
+                _, _, _, glyphs, _ in
+                let line = layout.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+                lines.append((storage.string as NSString).substring(with: line).trimmingCharacters(in: .whitespaces))
+            }
+        }
+        broken = lines.joined(separator: "\u{2028}")
+        height = lineHeight * CGFloat(max(1, lines.count))
+    }
+
+    var attributed: NSAttributedString { NSAttributedString(string: broken, attributes: Self.attributes(size: size)) }
+
+    private static func attributes(size: CGFloat) -> [NSAttributedString.Key: Any] {
+        let font = UIFont.systemFont(ofSize: size, weight: .bold), style = NSMutableParagraphStyle()
+        let lineHeight = (size * 1.28).rounded()
+        style.minimumLineHeight = lineHeight
+        style.maximumLineHeight = lineHeight
+        style.lineBreakStrategy = .standard
+        return [
+            .font: font, .foregroundColor: UIColor.white, .paragraphStyle: style,
+            .baselineOffset: (lineHeight - font.lineHeight) / 2,
+        ]
+    }
+
+    private static func layout(
+        _ text: String, size: CGFloat, width: CGFloat, read: (NSLayoutManager, NSTextStorage) -> Void
+    ) {
+        let storage = NSTextStorage(string: text, attributes: attributes(size: size))
+        let layout = NSLayoutManager()
+        // A little narrower than the label, which must not break a line again.
+        let container = NSTextContainer(size: CGSize(width: max(1, width - 1), height: .greatestFiniteMagnitude))
+        container.lineFragmentPadding = 0
+        layout.addTextContainer(container)
+        storage.addLayoutManager(layout)
+        layout.ensureLayout(for: container)
+        read(layout, storage)
+    }
+
+    /// A stretch of one line, and when it's sung.
+    struct Sweep {
+        var line: Int
+        var left: CGFloat
+        var right: CGFloat
+        var start: Double
+        var end: Double
+    }
+
+    /// Where on each line the words are. A word broken across lines shares out its time by width.
+    func sweeps(of words: [LyricCue.Word]) -> [Sweep] {
+        var sweeps: [Sweep] = []
+        Self.layout(words.map(\.text).joined(), size: size, width: width) { layout, _ in
+            guard let container = layout.textContainers.first else { return }
+            var location = 0
+            for word in words {
+                let length = word.text.utf16.count
+                let range = NSRange(location: location, length: length)
+                location += length
+                var pieces: [Sweep] = []
+                layout.enumerateLineFragments(
+                    forGlyphRange: layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+                ) { fragment, _, _, line, _ in
+                    let glyphs = NSIntersectionRange(
+                        line, layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil))
+                    guard glyphs.length > 0 else { return }
+                    let box = layout.boundingRect(forGlyphRange: glyphs, in: container)
+                    pieces.append(
+                        Sweep(
+                            line: Int((fragment.midY / lineHeight).rounded(.down)), left: box.minX, right: box.maxX,
+                            start: 0, end: 0))
+                }
+                let total = max(1, pieces.reduce(0) { $0 + $1.right - $1.left })
+                var time = word.start
+                for var piece in pieces {
+                    piece.start = time
+                    time += (word.end - word.start) * (piece.right - piece.left) / total
+                    piece.end = time
+                    sweeps.append(piece)
+                }
+            }
+        }
+        return sweeps
+    }
+
+    struct Picture: Sendable {
+        let image: UIImage
+        /// How far the blur reaches past the text.
+        let margin: CGFloat
+    }
+
+    private static let context = CIContext(options: [.workingColorSpace: NSNull(), .cacheIntermediates: false])
+
+    /// The line slightly out of focus, and more so.
+    @concurrent func blurred() async -> [Picture] {
+        var pictures: [Picture] = []
+        for radius in [size * 0.035, size * 0.075] {
+            guard !Task.isCancelled else { return [] }
+            let format = UIGraphicsImageRendererFormat()
+            // Blurred text needs few pixels.
+            format.scale = radius < 2 ? 2 : 1
+            format.preferredRange = .standard
+            let margin = (radius * 3).rounded(.up)
+            let frame = CGRect(x: 0, y: 0, width: width + 2 * margin, height: height + 2 * margin)
+            let sharp = UIGraphicsImageRenderer(size: frame.size, format: format).image { _ in
+                attributed.draw(
+                    with: frame.insetBy(dx: margin, dy: margin), options: .usesLineFragmentOrigin, context: nil)
+            }
+            guard let input = CIImage(image: sharp),
+                let output = Self.context.createCGImage(
+                    input.applyingGaussianBlur(sigma: radius * format.scale), from: input.extent)
+            else { return [] }
+            pictures.append(
+                Picture(image: UIImage(cgImage: output, scale: format.scale, orientation: .up), margin: margin))
+        }
+        return pictures
+    }
+}
+
+/// The current line in full brightness, uncovered from word to word behind a soft edge. Core Animation moves
+/// the edge, one for each line of text.
+private final class SungText: UILabel {
+    private struct Line {
+        let edge: CAGradientLayer
+        /// Where the edge is at the start and end of each word.
+        let stops: [(time: Double, x: CGFloat)]
+    }
+    private var lines: [Line] = []
+    /// When the song would have started for the edges to be where they are. Nil while they stand still.
+    private var origin: CFTimeInterval?
+
+    init(type: LyricType, words: [LyricCue.Word]) {
+        super.init(frame: .zero)
+        numberOfLines = 0
+        attributedText = type.attributed
+        let mask = CALayer(), width = type.width, softness = type.size * 0.45
+        mask.frame = CGRect(x: 0, y: 0, width: width, height: type.height)
+        let sweeps = type.sweeps(of: words)
+        let rightToLeft =
+            words.lazy.flatMap(\.text.unicodeScalars).first(where: \.properties.isAlphabetic).map {
+                // Hebrew, Arabic and the scripts around them.
+                (0x590...0x8FF).contains($0.value) || (0xFB1D...0xFEFC).contains($0.value)
+            } ?? false
+        // Everything below runs from left to right, seen in a mirror if need be.
+        if rightToLeft { mask.transform = CATransform3DMakeScale(-1, 1, 1) }
+        for sweeps in Dictionary(grouping: sweeps, by: \.line).sorted(by: { $0.key < $1.key }).map(\.value) {
+            let edge = CAGradientLayer(), line = CGFloat(sweeps[0].line)
+            edge.colors = [UIColor.black.cgColor, UIColor.black.cgColor, UIColor.clear.cgColor]
+            edge.locations = [0, NSNumber(value: Double(width / (width + softness))), 1]
+            edge.startPoint = CGPoint(x: 0, y: 0.5)
+            edge.endPoint = CGPoint(x: 1, y: 0.5)
+            edge.anchorPoint = .zero
+            edge.bounds = CGRect(x: 0, y: 0, width: width + softness, height: type.lineHeight)
+            edge.position.y = line * type.lineHeight
+            mask.addSublayer(edge)
+            let spans = sweeps.map { rightToLeft ? (width - $0.right, width - $0.left) : ($0.left, $0.right) }
+            let left = spans.map(\.0).min() ?? 0, right = max(left + 1, spans.map(\.1).max() ?? 0)
+            // The soft edge starts out just before the line and ends up just past it.
+            func position(_ x: CGFloat) -> CGFloat {
+                x - width - softness * (1 - (x - left) / (right - left))
+            }
+            let stops = zip(sweeps, spans).flatMap { sweep, span in
+                [(time: sweep.start, x: position(span.0)), (time: sweep.end, x: position(span.1))]
+            }
+            lines.append(Line(edge: edge, stops: stops))
+        }
+        layer.mask = mask
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    func sing(at seconds: Double, playing: Bool) {
+        let now = CACurrentMediaTime()
+        // The edges keep their own time, corrected only once they drift from the song.
+        if playing, let origin, abs(now - origin - seconds) < 0.12 { return }
+        if !playing, origin == nil, layer.mask?.value(forKey: "still") as? Double == seconds { return }
+        origin = playing ? now - seconds : nil
+        layer.mask?.setValue(playing ? nil : seconds, forKey: "still")
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for line in lines {
+            line.edge.position.x = Self.position(in: line.stops, at: seconds)
+            line.edge.removeAnimation(forKey: "sing")
+            guard playing, let first = line.stops.first, let last = line.stops.last, last.time > first.time,
+                seconds < last.time
+            else { continue }
+            let length = last.time - first.time
+            let sing = CAKeyframeAnimation(keyPath: "position.x")
+            sing.values = line.stops.map(\.x)
+            sing.keyTimes = line.stops.map { NSNumber(value: ($0.time - first.time) / length) }
+            sing.duration = length
+            sing.beginTime = line.edge.convertTime(now, from: nil) + first.time - seconds
+            sing.fillMode = .both
+            sing.isRemovedOnCompletion = false
+            line.edge.add(sing, forKey: "sing")
+        }
+        CATransaction.commit()
+    }
+
+    private static func position(in stops: [(time: Double, x: CGFloat)], at seconds: Double) -> CGFloat {
+        guard let next = stops.firstIndex(where: { $0.time > seconds }) else { return stops.last?.x ?? 0 }
+        guard next > 0 else { return stops[0].x }
+        let from = stops[next - 1], to = stops[next]
+        return from.x + (to.x - from.x) * (seconds - from.time) / (to.time - from.time)
     }
 }
 
@@ -358,6 +699,8 @@ private final class LyricPause: UIView {
                     breath.duration = 1.5
                     breath.autoreverses = true
                     breath.repeatCount = .infinity
+                    // Otherwise iOS drops it when the app goes to the background.
+                    breath.isRemovedOnCompletion = false
                 } else {
                     breath.fromValue = scale
                     breath.toValue = 1

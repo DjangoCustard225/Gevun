@@ -123,18 +123,28 @@ struct FavoriteToggle<Label: View>: View {
 }
 
 /// "Add to Playlist" submenu: the user's own playlists, most recently changed first, plus a new one.
+///
+/// A page's toolbar builds its whole menu as the page opens, so the list waits for the songs and its
+/// rows share one symbol: looking the symbol up for every playlist held up the page.
 struct AddToPlaylistMenu: View {
+    private static let symbol = UIImage(systemName: "music.note.list") ?? UIImage()
     @Environment(AppStore.self) private var store
     let songs: [Song]
     var body: some View {
         Menu {
             Button("New Playlist…", systemImage: "plus") { store.newPlaylistRequest = songs }
             let playlists = store.editablePlaylists
-            if !playlists.isEmpty {
+            if !playlists.isEmpty, !songs.isEmpty {
                 Section {
                     ForEach(playlists) { playlist in
-                        Button(playlist.name, systemImage: "music.note.list") {
+                        Button {
                             Task { await store.addToPlaylist(songs, playlist) }
+                        } label: {
+                            Label {
+                                Text(playlist.name)
+                            } icon: {
+                                Image(uiImage: Self.symbol)
+                            }
                         }
                     }
                 }

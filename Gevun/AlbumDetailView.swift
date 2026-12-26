@@ -17,6 +17,18 @@ struct AlbumDetailView: View {
     private var loadKey: String { "\(store.sessionID):\(album.id)" }
     /// True while the page shows only this device's songs because the server couldn't be reached.
     @State private var showingSaved = false
+    @Environment(\.roomyLayout) private var roomy
+    @State private var motion: MotionArtworkStore.Clip?
+
+    /// Starts with the album as it was `known` on an earlier visit.
+    init(album: Album, downloadedOnly: Bool = false, known: Album? = nil) {
+        self.album = album
+        self.downloadedOnly = downloadedOnly
+        guard !downloadedOnly, let known else { return }
+        _detail = State(initialValue: known)
+        _songs = State(initialValue: known.songs)
+        _loading = State(initialValue: false)
+    }
 
     private var displayedAlbum: Album { detail ?? album }
     private var metadata: String {
@@ -39,7 +51,7 @@ struct AlbumDetailView: View {
     private var hasMultipleDiscs: Bool { songs.contains { ($0.discNumber ?? 1) > 1 } }
 
     var body: some View {
-        ArtworkPage(coverArt: displayedAlbum.coverArt ?? album.coverArt, coverCard: true) { alignment in
+        ArtworkPage(cover: .cover(displayedAlbum.coverArt ?? album.coverArt)) { alignment in
             heading(alignment)
             PlaybackButtons(kind: "album", songs: songs, alignment: alignment) {
                 FavoriteCircle(id: album.id, starred: displayedAlbum.starred, kind: .album)
@@ -54,10 +66,16 @@ struct AlbumDetailView: View {
             }
             if !songs.isEmpty { trackList }
         }
+        .task(id: songs.first?.id) {
+            let found = await store.motionArtwork.expect(songs.first)
+            // Apple Music shows the square clip here on iPad.
+            if roomy, !Task.isCancelled { motion = found?.square }
+        }
+        .environment(\.coverMotion, motion)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 // Grouped like the playlist page's menu: playback, collections, then sharing and saving.
-                Menu {
+                Menu("Album actions", systemImage: "ellipsis") {
                     Section {
                         PlayActions(songs: songs)
                         QueueActions(songs: songs)
@@ -74,10 +92,8 @@ struct AlbumDetailView: View {
                             }
                         }
                     }
-                } label: {
-                    Image(systemName: "ellipsis").foregroundStyle(.primary)
                 }
-                .disabled(songs.isEmpty).accessibilityLabel("Album actions")
+                .disabled(songs.isEmpty)
             }
         }
         .task(id: loadKey) { if loadedKey != loadKey { await load() } }
@@ -95,7 +111,7 @@ struct AlbumDetailView: View {
     private func heading(_ alignment: HorizontalAlignment) -> some View {
         // Spaced and sized like Apple Music's album header.
         VStack(alignment: alignment, spacing: 0) {
-            Text(displayedAlbum.name).collectionTitle(alignment)
+            Text(displayedAlbum.name).collectionTitle()
             if let artist {
                 NavigationLink(value: LibraryPage.artist(artist)) {
                     Text(displayedAlbum.artistName).font(.title3).foregroundStyle(.primary.opacity(0.9))
@@ -138,7 +154,7 @@ struct AlbumDetailView: View {
         guard let api = store.api else { return }
         let token = UUID()
         revision = token
-        loading = true
+        loading = songs.isEmpty
         message = nil
         let key = loadKey
         defer {
@@ -162,8 +178,10 @@ struct AlbumDetailView: View {
         do {
             let value = try await api.album(album.id)
             guard !Task.isCancelled, revision == token, store.api === api else { return }
-            detail = value
-            songs = value.songs
+            if detail != value { detail = value }
+            let latest = value.songs
+            if songs != latest { songs = latest }
+            store.pages[album: album.id] = value
             showingSaved = false
         } catch {
             if !Task.isCancelled, revision == token, store.api === api {
@@ -171,7 +189,7 @@ struct AlbumDetailView: View {
                     detail = store.downloads.savedAlbum(album.id, namespace: namespace) ?? album
                     songs = saved
                     showingSaved = true
-                } else {
+                } else if songs.isEmpty {
                     message = friendlyError(error)
                 }
             }
@@ -184,7 +202,7 @@ struct AlbumTrackRow: View {
     /// Lines dividers up with the title, past the track number.
     static let dividerInset: CGFloat = 38
     @Environment(\.appTheme) private var theme
-    @Environment(PlaybackInterfaceState.self) private var interface
+    @Environment(\.roomyLayout) private var roomy
     let song: Song
     let number: Int
     let showArtist: Bool
@@ -196,26 +214,22 @@ struct AlbumTrackRow: View {
         HStack(spacing: 8) {
             Button(action: action) {
                 HStack(spacing: 10) {
-                    Group {
-                        if interface.currentID == song.id {
-                            PlayingIndicator()
-                        } else {
-                            Text(String(number)).foregroundStyle(theme.secondary).monospacedDigit()
-                        }
+                    PlayingMark(songID: song.id) {
+                        Text(String(number)).foregroundStyle(theme.secondary).monospacedDigit()
                     }.font(.body).frame(width: 28)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(song.title).font(.body)
-                            .foregroundStyle(interface.currentID == song.id ? theme.accent : .primary).lineLimit(2)
+                        Text(song.title).font(.body).foregroundStyle(.primary).lineLimit(2)
                         if showArtist {
                             Text(song.artistName).font(.caption).foregroundStyle(theme.secondary).lineLimit(1)
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                     DownloadedMark(songID: song.id)
-                    Text(TimeLabel.clock(Double(song.duration ?? 0))).font(.caption).monospacedDigit()
+                    Text(TimeLabel.clock(Double(song.duration ?? 0))).font(roomy ? .subheadline : .caption)
+                        .monospacedDigit()
                         .foregroundStyle(theme.secondary)
                     // 54-point rows, as in Apple Music.
                 }.frame(minHeight: 46).contentShape(Rectangle()).padding(.vertical, 4)
-            }.buttonStyle(.plain)
+            }.buttonStyle(.card)
             SongMenu(song: song) { SongActions(song: song, remove: remove) }
         }
     }

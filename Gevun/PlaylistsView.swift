@@ -16,8 +16,9 @@ struct PlaylistsView: View {
                         } else if store.playlistsLoading {
                             ProgressView().accessibilityLabel("Loading playlists").padding(.vertical, 24)
                         }
-                    }.padding(16).readingWidth()
+                    }.padding(16).frame(maxWidth: 1000).frame(maxWidth: .infinity)
                 }
+                .steadyBottom()
                 .overlay {
                     if store.playlistsLoaded && store.playlistsError == nil {
                         ContentUnavailableView {
@@ -70,8 +71,7 @@ struct PlaylistsView: View {
                 }
             }
         }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
+        .listStyle(.plain).steadyBottom()
     }
 
     @ViewBuilder private func menu(for playlist: Playlist) -> some View {
@@ -133,9 +133,9 @@ extension View {
         modifier(NewPlaylistPrompt(isActive: isActive))
     }
 
-    /// Confirms deleting the playlist in `playlist`, then runs `deleted` once the server accepts it.
-    func playlistDeleteConfirmation(_ playlist: Binding<Playlist?>, deleted: @escaping () -> Void = {}) -> some View {
-        modifier(PlaylistDeleteConfirmation(playlist: playlist, deleted: deleted))
+    /// Confirms deleting the playlist in `playlist`. `closesPage` leaves its page once the server accepts it.
+    func playlistDeleteConfirmation(_ playlist: Binding<Playlist?>, closesPage: Bool = false) -> some View {
+        modifier(PlaylistDeleteConfirmation(playlist: playlist, closesPage: closesPage))
     }
 }
 
@@ -180,8 +180,10 @@ private struct NewPlaylistPrompt: ViewModifier {
 
 private struct PlaylistDeleteConfirmation: ViewModifier {
     @Environment(AppStore.self) private var store
+    /// Read here rather than by the page, which would be redrawn each time a page opens or closes.
+    @Environment(\.dismiss) private var dismiss
     @Binding var playlist: Playlist?
-    let deleted: () -> Void
+    let closesPage: Bool
 
     func body(content: Content) -> some View {
         content.confirmationDialog(
@@ -190,7 +192,7 @@ private struct PlaylistDeleteConfirmation: ViewModifier {
             titleVisibility: .visible, presenting: playlist
         ) { playlist in
             Button("Delete Playlist", role: .destructive) {
-                Task { if await store.deletePlaylist(playlist) { deleted() } }
+                Task { if await store.deletePlaylist(playlist), closesPage { dismiss() } }
             }
         } message: { _ in
             Text("The playlist is deleted from your server. The songs stay in your library.")

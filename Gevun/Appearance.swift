@@ -1,7 +1,7 @@
 import SwiftUI
 import GevunCore
 
-struct AppTheme {
+struct AppTheme: Equatable {
     let background: Color
     let surface: Color
     let elevated: Color
@@ -17,16 +17,16 @@ struct AppTheme {
 
     /// The library's pages: black in dark mode and white in light mode. Each colour follows the
     /// colour scheme it's drawn in, so artwork pages and the player can stay dark.
-    var oled: AppTheme {
-        AppTheme(
-            background: Self.adaptive(dark: .black, light: .white),
-            surface: Self.adaptive(dark: UIColor(white: 0.055, alpha: 1), light: UIColor(white: 0.955, alpha: 1)),
-            elevated: Self.adaptive(dark: UIColor(white: 0.095, alpha: 1), light: UIColor(white: 0.915, alpha: 1)),
-            accent: Self.adaptive(dark: .white, light: .black),
-            secondary: Self.adaptive(dark: UIColor(white: 0.67, alpha: 1), light: UIColor(white: 0.44, alpha: 1)),
-            border: Self.adaptive(dark: UIColor(white: 1, alpha: 0.08), light: UIColor(white: 0, alpha: 0.1)),
-            playerPrimary: playerPrimary, playerSecondary: playerSecondary, usesOLEDBackground: true)
-    }
+    ///
+    /// Made only once: adaptive colours never equal each other, so new ones would redraw every page.
+    static let library = AppTheme(
+        background: adaptive(dark: .black, light: .white),
+        surface: adaptive(dark: UIColor(white: 0.055, alpha: 1), light: UIColor(white: 0.955, alpha: 1)),
+        elevated: adaptive(dark: UIColor(white: 0.095, alpha: 1), light: UIColor(white: 0.915, alpha: 1)),
+        accent: adaptive(dark: .white, light: .black),
+        secondary: adaptive(dark: UIColor(white: 0.67, alpha: 1), light: UIColor(white: 0.44, alpha: 1)),
+        border: adaptive(dark: UIColor(white: 1, alpha: 0.08), light: UIColor(white: 0, alpha: 0.1)),
+        playerPrimary: Theme.elevated, playerSecondary: Theme.background, usesOLEDBackground: true)
 
     private static func adaptive(dark: UIColor, light: UIColor) -> Color {
         Color(uiColor: UIColor { $0.userInterfaceStyle == .light ? light : dark })
@@ -63,6 +63,20 @@ struct AppTheme {
         playerPrimary = Self.color(
             hue: hue, saturation: chroma, brightness: chroma == 0 ? 0.38 : min(0.9, max(0.65, brightness)))
         playerSecondary = Self.color(hue: secondaryHue, saturation: chroma, brightness: chroma == 0 ? 0.18 : 0.65)
+    }
+
+    /// For an artist's page, coloured from the photo as in Apple Music. Buttons are white, or take on the
+    /// colour of the artist's lettering.
+    init(page: PageColor, buttons: PageColor?) {
+        background = Color(page)
+        surface = Color(page.lighter(by: 0.1))
+        elevated = Color(page.lighter(by: 0.16))
+        accent = buttons.map { Color($0) } ?? .white
+        secondary = Color(page.quietText)
+        border = .white.opacity(0.16)
+        playerPrimary = Theme.elevated
+        playerSecondary = Theme.background
+        usesOLEDBackground = true
     }
 
     private init(
@@ -139,15 +153,46 @@ extension UIImage {
     }
 }
 
+extension Color {
+    fileprivate init(_ color: PageColor) {
+        self.init(.sRGB, red: color.red, green: color.green, blue: color.blue)
+    }
+}
+
 extension EnvironmentValues {
     @Entry var appTheme = AppTheme.fallback
+}
+
+/// Everything the player takes from a cover.
+private struct CoverLook: Sendable {
+    let theme: AppTheme
+    let glow: UIImage?
+    let tint: UIColor
+    let lowerTint: UIColor
+
+    /// Reads every pixel a few times over, so it runs off the main thread and the player keeps moving.
+    @concurrent static func reading(_ image: UIImage) async -> CoverLook {
+        // The colours come from a small copy, which is much quicker to draw than the cover.
+        CoverLook(await image.byPreparingThumbnail(ofSize: CGSize(width: 128, height: 128)) ?? image)
+    }
+
+    private init(_ small: UIImage) {
+        theme = AppTheme(image: small)
+        glow = small.playerGlow()
+        tint = glow?.playerTint(over: 1) ?? .white
+        lowerTint = glow?.playerTint(over: 0.6) ?? .white
+    }
 }
 
 @MainActor
 @Observable
 final class ArtworkAppearance {
     private(set) var theme = AppTheme.fallback
-    private(set) var image: UIImage?
+    /// The cover blurred for the player's background, and the tint its quieter text and controls take on.
+    private(set) var glow: UIImage?
+    private(set) var playerTint = UIColor.white
+    /// The same for the bottom of the player, where the background is darker.
+    private(set) var playerLowerTint = UIColor.white
     @ObservationIgnored private var revision = UUID()
     @ObservationIgnored private weak var appliedAPI: NavidromeAPI?
     @ObservationIgnored private var appliedCoverArt: String?
@@ -162,19 +207,22 @@ final class ArtworkAppearance {
             return
         }
         // Opening/closing the player must not reapply an identical palette to the native accessory.
-        if api === appliedAPI, coverArt == appliedCoverArt, image != nil { return }
+        if api === appliedAPI, coverArt == appliedCoverArt { return }
         let image = await cache.image(id: coverArt, api: api, size: 1200)
+        let look = if let image { await CoverLook.reading(image) } else { CoverLook?.none }
         guard revision == request, !Task.isCancelled else { return }
-        appliedAPI = api
-        appliedCoverArt = coverArt
-        apply(image, reduceMotion: reduceMotion)
+        // A cover that didn't load is tried again next time.
+        appliedAPI = look == nil ? nil : api
+        appliedCoverArt = look == nil ? nil : coverArt
+        apply(look, reduceMotion: reduceMotion)
     }
 
-    private func apply(_ image: UIImage?, reduceMotion: Bool) {
-        let theme = image.map(AppTheme.init) ?? .fallback
+    private func apply(_ look: CoverLook?, reduceMotion: Bool) {
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.45)) {
-            self.image = image
-            self.theme = theme
+            theme = look?.theme ?? .fallback
+            glow = look?.glow
+            playerTint = look?.tint ?? .white
+            playerLowerTint = look?.lowerTint ?? .white
         }
     }
 }

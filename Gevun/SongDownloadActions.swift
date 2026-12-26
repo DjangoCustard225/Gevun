@@ -40,12 +40,17 @@ struct SavedDownloadActions: View {
 struct DownloadedMark: View {
     @Environment(AppStore.self) private var store
     let songID: String
-    var body: some View {
-        if let namespace = store.downloadNamespace,
-            store.downloads.savedKeys.contains(DownloadKey(namespace: namespace, songID: songID))
-        {
-            Image(systemName: "arrow.down.circle.fill").font(.caption2).foregroundStyle(.secondary)
-                .accessibilityLabel("Downloaded")
-        }
+    var body: some View { if store.isDownloaded(songID) { Self.symbol } }
+
+    static var symbol: some View {
+        Image(systemName: "arrow.down.circle.fill").font(.caption2).foregroundStyle(.secondary)
+            .accessibilityLabel("Downloaded")
+    }
+}
+
+extension AppStore {
+    func isDownloaded(_ songID: String) -> Bool {
+        guard let namespace = downloadNamespace else { return false }
+        return downloads.savedKeys.contains(DownloadKey(namespace: namespace, songID: songID))
     }
 }

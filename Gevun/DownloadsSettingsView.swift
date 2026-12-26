@@ -57,7 +57,7 @@ struct DownloadsSettingsView: View {
             }
             .listRowBackground(Color.clear)
         }
-        .listStyle(.plain)
+        .listStyle(.plain).steadyBottom()
         .listSectionSpacing(.compact)
         .navigationTitle("Downloads").navigationBarTitleDisplayMode(.inline)
         .pageBackground()

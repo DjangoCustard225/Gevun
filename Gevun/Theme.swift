@@ -8,13 +8,11 @@ enum Theme {
     static let secondary = Color(red: 0.59, green: 0.65, blue: 0.63)
     static let border = Color.white.opacity(0.08)
     static let artworkCornerRadius: CGFloat = 3
-    static let playerArtworkCornerRadius: CGFloat = 8
+    static let playerArtworkCornerRadius: CGFloat = 10
 }
 
 extension View {
     func pageBackground() -> some View { modifier(PageBackground()) }
-
-    func readingWidth() -> some View { frame(maxWidth: 1000).frame(maxWidth: .infinity) }
 
     /// Standard margins for the content of a scrolling page, plus the status-bar tap that scrolls it to the top.
     func scrollPageContent(vertical: CGFloat = 12) -> some View {
@@ -33,7 +31,7 @@ struct RowDivider: View {
 private struct PageBackground: ViewModifier {
     func body(content: Content) -> some View {
         content.background(AppBackground()).scrollContentBackground(.hidden).scrollEdgeEffectStyle(.soft, for: .all)
-            .scrollIndicators(.hidden)
+            .scrollIndicators(.never)
             .toolbarMinimizationBehavior(.onScrollDown, for: .navigationBar)
             // Bars still shrink on scroll, but the page's insets stay put. Otherwise a swipe back that starts
             // with shrunk bars loops forever (iOS 27): new insets move the scroll offset, which resizes the bars.

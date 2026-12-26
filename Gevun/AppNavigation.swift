@@ -10,6 +10,10 @@ enum LibraryPage: Hashable {
     case artist(Artist)
     case playlist(Playlist)
     case genre(String)
+    /// All of a shelf on an artist's page.
+    case songs([Song], title: String)
+    case albums([Album], title: String)
+    case artists([Artist], title: String)
 }
 
 enum AppTab: Hashable {
@@ -31,8 +35,8 @@ final class AppNavigation {
     /// pages are swapped, so it's rebuilt instead.
     private(set) var revisions: [AppTab: Int] = [:]
     var searching = false
-    /// Goes up each time the search field should take the cursor.
-    private(set) var searchRequests = 0
+    /// Whether the search field should take the cursor once it's on screen. Opening the tab alone doesn't ask.
+    var searchRequested = false
     /// Whether there's room for the sidebar.
     private(set) var hasSidebar = false
     /// Whether the tabs that are only in the sidebar exist.
@@ -40,13 +44,16 @@ final class AppNavigation {
     /// Whether tabs are in the bar at the top of the screen, with the sidebar closed.
     var topBarShown = false
 
+    /// Whether the page in view is an artist's.
+    var showsArtist: Bool { if case .artist? = paths[tab]?.last { true } else { false } }
+
     func path(_ tab: AppTab) -> Binding<[LibraryPage]> {
         Binding(get: { self.paths[tab] ?? [] }, set: { self.paths[tab] = $0 })
     }
 
     func search() {
         tab = .search
-        searchRequests += 1
+        searchRequested = true
     }
 
     /// Closes every page, for example after switching servers.
@@ -120,6 +127,10 @@ final class AppNavigation {
 extension EnvironmentValues {
     /// Whether pages have the width, or too little height, for a cover beside its heading.
     @Entry var wideLayout = false
+    /// Whether pages are laid out as on iPad, rather than on an iPhone on its side.
+    var roomyLayout: Bool { wideLayout && verticalSizeClass != .compact }
+    /// The space at both sides of an artwork page, which its shelves scroll across.
+    @Entry var pageMargin: CGFloat = 20
 }
 
 extension View {

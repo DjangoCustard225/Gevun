@@ -17,10 +17,6 @@ struct DownloadedView: View {
         let albums = store.downloads.downloadedAlbums(namespace: namespace)
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Picker("Downloaded", selection: $kind) {
-                    ForEach(Kind.allCases) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
                 if kind == .songs ? copies.isEmpty : albums.isEmpty {
                     ContentUnavailableView(
                         "No downloaded \(kind.rawValue.lowercased())", systemImage: "arrow.down.circle",
@@ -32,6 +28,11 @@ struct DownloadedView: View {
                 }
             }
             .scrollPageContent()
+        }
+        .steadyBottom()
+        .safeAreaBar(edge: .top) {
+            GlassPicker(title: "Downloaded", options: Kind.allCases, selection: $kind, label: \.rawValue)
+                .padding(.horizontal, 16).padding(.vertical, 6)
         }
         .navigationTitle("Downloaded")
         .toolbar {

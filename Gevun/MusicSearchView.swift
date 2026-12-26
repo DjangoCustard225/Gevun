@@ -3,6 +3,9 @@ import GevunCore
 
 struct MusicSearchView: View {
     @Environment(AppStore.self) private var store
+    @Environment(AppNavigation.self) private var navigation
+    @FocusState private var focused: Bool
+    @State private var browser = GenreBrowser()
     @Binding var query: String
     @State private var results = SearchResults()
     @State private var filter = SearchFilter.all
@@ -11,16 +14,29 @@ struct MusicSearchView: View {
     @State private var revision = UUID()
     @State private var offsets = (albums: 0, artists: 0, songs: 0)
     @State private var hasMore = false
+    /// What `results` are for, so coming back from a page doesn't search again.
+    @State private var searched: String?
     /// Offline, results come from downloaded music instead of the server.
     @State private var searchedDownloads = false
+    private var searchKey: String { "\(store.sessionID):\(store.downloads.connected):\(term)" }
     private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
     private enum SearchFilter: String, CaseIterable {
         case all = "All", albums = "Albums", artists = "Artists", songs = "Tracks"
     }
 
     var body: some View {
+        @Bindable var navigation = navigation
         Group {
-            if term.isEmpty {
+            if term.isEmpty, !browser.genres.isEmpty {
+                ScrollView { GenreTiles(browser: browser).scrollPageContent() }.steadyBottom()
+                    .refreshable { await browser.load(from: store) }
+            } else if term.isEmpty, let message = browser.message {
+                ScrollView {
+                    ErrorState(message: message) { Task { await browser.load(from: store) } }.scrollPageContent()
+                }.steadyBottom()
+            } else if term.isEmpty, browser.loading {
+                ProgressView().accessibilityLabel("Loading genres").frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if term.isEmpty {
                 // Centered on the page rather than pinned to the top of a scroll view.
                 ContentUnavailableView(
                     "Search your library", systemImage: "magnifyingglass",
@@ -28,9 +44,6 @@ struct MusicSearchView: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        Picker("Search filter", selection: $filter) {
-                            ForEach(SearchFilter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                        }.pickerStyle(.segmented)
                         if searchedDownloads {
                             Label("Offline · showing downloaded music", systemImage: "arrow.down.circle")
                                 .font(.footnote).foregroundStyle(.secondary)
@@ -41,7 +54,7 @@ struct MusicSearchView: View {
                             ProgressView().accessibilityLabel("Searching").frame(maxWidth: .infinity).padding(
                                 .vertical, 20)
                         } else if message == nil && visibleResultsEmpty {
-                            ContentUnavailableView.search(text: term)
+                            ContentUnavailableView.search(text: term).padding(.top, 24)
                         }
                         if hasMore && message == nil {
                             ScrollPaginationTrigger(enabled: !loading) { await search(more: true) }
@@ -50,25 +63,48 @@ struct MusicSearchView: View {
                                 )
                         }
                     }.scrollPageContent(vertical: 16)
-                }
+                }.steadyBottom()
             }
         }
-        .navigationTitle("Search").pageBackground()
-        .task(id: "\(term):\(store.downloads.connected)") {
+        .navigationTitle("Search").navigationBarTitleDisplayMode(.large).pageBackground()
+        .searchable(
+            text: $query, isPresented: $navigation.searching, placement: .navigationBarDrawer(displayMode: .always),
+            prompt: "Artists, Albums, Songs"
+        )
+        .searchScopes($filter, activation: .onTextEntry) {
+            ForEach(SearchFilter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+        }
+        .searchFocused($focused)
+        .task(id: navigation.searchRequested) {
+            guard navigation.searchRequested else { return }
+            // The field can only take the cursor once its tab is on screen.
+            guard (try? await Task.sleep(for: .milliseconds(300))) != nil else { return }
+            navigation.searching = true
+            focused = true
+            navigation.searchRequested = false
+        }
+        .task(id: "\(store.sessionID):\(store.downloads.connected)") { await browser.load(from: store) }
+        // Another server's results can't be opened.
+        .onChange(of: store.sessionID) { results = SearchResults() }
+        .task(id: searchKey) {
+            guard searched != searchKey else { return }
+            searched = nil
             revision = UUID()
-            results = SearchResults()
             message = nil
             offsets = (0, 0, 0)
             hasMore = false
             guard !term.isEmpty else {
+                results = SearchResults()
                 loading = false
                 return
             }
+            // The last results stay until the new ones are there, so the page doesn't go blank at every letter.
             loading = true
             do {
-                try await Task.sleep(for: .milliseconds(350))
+                try await Task.sleep(for: .milliseconds(200))
                 try Task.checkCancellation()
                 await search(more: false)
+                if !Task.isCancelled, message == nil { searched = searchKey }
             } catch { /* Superseded keystrokes are intentionally cancelled. */  }
         }
         .sharePresentation()
@@ -127,7 +163,11 @@ struct MusicSearchView: View {
             hasMore =
                 [page.albums.count, page.artists.count, page.songs.count].contains(NavidromeAPI.searchPageSize)
                 && (albums.count + artists.count + songs.count > old.albums.count + old.artists.count + old.songs.count)
-        } catch { if !Task.isCancelled, revision == token { message = friendlyError(error) } }
+        } catch {
+            guard !Task.isCancelled, revision == token else { return }
+            results = old
+            message = friendlyError(error)
+        }
     }
 
     /// Downloaded songs and albums whose title, artist or album match every word typed.

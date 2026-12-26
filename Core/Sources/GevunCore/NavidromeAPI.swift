@@ -279,8 +279,10 @@ public final class NavidromeAPI: @unchecked Sendable {
 
     public func lyrics(for song: Song) async throws -> [StructuredLyrics] {
         do {
-            let list: LyricsList = try await payload("getLyricsBySongId", [item("id", song.id)], at: \.lyricsList)
-            return (list.structuredLyrics ?? []).filter(\.hasContent)
+            // Newer servers add the time of each word when asked for enhanced lyrics; others ignore it.
+            let list: LyricsList = try await payload(
+                "getLyricsBySongId", [item("id", song.id), item("enhanced", "true")], at: \.lyricsList)
+            return (list.structuredLyrics ?? []).filter(\.isMain).map(\.lyrics).filter(\.hasContent)
         } catch let error as GevunError {
             // Use the legacy endpoint only when the server cannot handle song-ID lyrics.
             switch error {
@@ -377,7 +379,8 @@ private struct APIError: Decodable { let code: Int }
 private struct AlbumList: Decodable { let album: [Album]? }
 private struct ArtistList: Decodable { let index: [ArtistIndex]? }
 private struct ArtistIndex: Decodable { let artist: [Artist]? }
-private struct LyricsList: Decodable { let structuredLyrics: [StructuredLyrics]? }
+private struct LyricsList: Decodable { let structuredLyrics: [ServerLyrics]? }
+
 private struct LegacyLyrics: Decodable {
     let artist: String?
     let title: String?

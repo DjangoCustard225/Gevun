@@ -9,6 +9,10 @@ struct GenresView: View {
     @State private var message: String?
     @State private var loading = true
 
+    init(known: [Genre]? = nil) {
+        _genres = State(initialValue: known ?? [])
+    }
+
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
@@ -29,12 +33,13 @@ struct GenresView: View {
                             }
                         }
                         .padding(.vertical, 14).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(.card)
                     RowDivider()
                 }
             }
             .scrollPageContent()
         }
+        .steadyBottom()
         .navigationTitle("Genres")
         .pageBackground()
         .task(id: "\(store.sessionID):\(store.downloads.connected)") { await load() }
@@ -48,7 +53,10 @@ struct GenresView: View {
         do {
             let value = try await api.genres()
             guard store.api === api, !Task.isCancelled else { return }
-            genres = value.sorted { $0.value.localizedStandardCompare($1.value) == .orderedAscending }
+            let sorted = await value.sortedByName { $0.value }
+            guard store.api === api, !Task.isCancelled else { return }
+            if genres != sorted { genres = sorted }
+            store.pages.genres = sorted
             message = nil
         } catch {
             guard store.api === api, !Task.isCancelled else { return }
@@ -67,6 +75,17 @@ struct GenreAlbumsView: View {
     @State private var more = true
     @State private var loading = false
     @State private var message: String?
+    /// Whether albums kept from an earlier visit have been compared with the server's.
+    @State private var checked = false
+
+    /// Starts with the albums that were loaded on an earlier visit.
+    init(genre: String, known: PageCache.GenrePage? = nil) {
+        self.genre = genre
+        guard let known else { return }
+        _albums = State(initialValue: known.albums)
+        _offset = State(initialValue: known.offset)
+        _more = State(initialValue: known.more)
+    }
 
     var body: some View {
         ScrollView {
@@ -84,10 +103,31 @@ struct GenreAlbumsView: View {
             }
             .scrollPageContent()
         }
+        .steadyBottom()
         .navigationTitle(genre)
         .pageBackground()
+        .task {
+            guard !checked, !albums.isEmpty else { return }
+            await check()
+        }
         .refreshable { await load(more: false) }
         .sharePresentation()
+    }
+
+    /// Starts over if the genre's first albums aren't the ones kept from an earlier visit.
+    private func check() async {
+        guard let api = store.api, store.downloads.connected,
+            let page = try? await api.albums(
+                type: "byGenre", genre: genre, offset: 0, size: NavidromeAPI.albumPageSize),
+            store.api === api, !Task.isCancelled, !loading
+        else { return }
+        checked = true
+        let latest = page.uniqued()
+        guard latest.map(\.id) != albums.prefix(latest.count).map(\.id) else { return }
+        albums = latest
+        offset = page.count
+        more = page.count == NavidromeAPI.albumPageSize
+        store.pages[genre: genre] = .init(albums: latest, offset: offset, more: more)
     }
 
     private func load(more next: Bool) async {
@@ -103,6 +143,7 @@ struct GenreAlbumsView: View {
             more = page.count == NavidromeAPI.albumPageSize && merged.count > (next ? albums.count : 0)
             albums = merged
             offset = start + page.count
+            store.pages[genre: genre] = .init(albums: merged, offset: offset, more: more)
             message = nil
         } catch {
             guard store.api === api, !Task.isCancelled else { return }

@@ -9,18 +9,49 @@ final class QueueAndLyricsTests: XCTestCase {
         XCTAssertEqual(early[0].start, 0.9, accuracy: 0.001)
         XCTAssertEqual(early[0].end, 1.9, accuracy: 0.001)
         XCTAssertEqual(early[1].end, .infinity)
-        XCTAssertNil(early.index(at: 0.8))
-        XCTAssertEqual(early.index(at: 0.91), 0)
+        XCTAssertNil(early.index(at: 0.7))
+        XCTAssertEqual(early.index(at: 0.73), 0)
         XCTAssertEqual(early.index(at: 60), 1)
         XCTAssertNil(early.index(at: .nan))
         let late = StructuredLyrics(synced: true, offset: -100, line: lines).cues
-        XCTAssertNil(late.index(at: 1))
-        XCTAssertEqual(late.index(at: 1.11), 0)
+        XCTAssertNil(late.index(at: 0.9))
+        XCTAssertEqual(late.index(at: 0.93), 0)
         XCTAssertEqual(StructuredLyrics(synced: true, offset: 5000, line: lines).cues.map(\.start), [0, 0])
         let plain = StructuredLyrics(line: [LyricLine(value: "Text")])
         XCTAssertTrue(plain.cues.isEmpty)
         XCTAssertNil(plain.seekTime(for: 0))
         XCTAssertNil(StructuredLyrics(synced: true, line: lines).seekTime(for: 2))
+    }
+
+    func testServerWordTimesMakeUpTheLines() throws {
+        let song = #"""
+            {"kind":"main","synced":true,"offset":100,"line":[
+            {"start":12000,"value":"Hello, 눈을 world"},{"start":20000,"value":"Goodbye"},{"start":21000,"value":"Lead echo"}],
+            "cueLine":[{"index":0,"value":"Hello, 눈을 world","cue":[
+            {"start":12000,"value":"Hello,","byteStart":0},{"start":12500,"value":"눈을","byteStart":7},
+            {"start":13000,"end":13500,"value":"world","byteStart":14}]},
+            {"index":1,"value":"Goodbye","cue":[{"start":20000,"byteStart":0},{"start":20200,"byteStart":4}]},
+            {"index":2,"value":"Lead","cue":[{"start":21000,"byteStart":0}]}]}
+            """#
+        let found = try JSONDecoder().decode(ServerLyrics.self, from: Data(song.utf8))
+        XCTAssertTrue(found.isMain)
+        let cues = found.lyrics.cues.filter { $0.text != nil }
+        XCTAssertEqual(cues.map(\.text), ["Hello, 눈을 world", "Goodbye", "Lead echo"])
+        XCTAssertEqual(cues[0].words.map(\.text), ["Hello, ", "눈을 ", "world"])
+        XCTAssertEqual(cues[0].words[0].start, 11.9, accuracy: 0.001)
+        XCTAssertEqual(cues[0].words[2].end, 13.4, accuracy: 0.001)
+        XCTAssertEqual(cues[1].words.map(\.text), ["Good", "bye"])
+        // Without a time for its end, the last word stops when the next line starts at the latest.
+        XCTAssertEqual(cues[1].words[1].end, 20.7, accuracy: 0.001)
+        XCTAssertTrue(cues[2].words.isEmpty)
+        // The next line arrives after the last word, but no more than a second early.
+        XCTAssertEqual(cues[1].arrival, 18.9, accuracy: 0.001)
+        for cue in [#"{"index":0,"value":"Hi","cue":[{"start":1,"byteStart":9}]}"#, "7", #"{"index":4}"#] {
+            let odd = #"{"kind":"translation","synced":true,"line":[{"start":1,"value":"Hi"}],"cueLine":[\#(cue)]}"#
+            let lyrics = try JSONDecoder().decode(ServerLyrics.self, from: Data(odd.utf8))
+            XCTAssertFalse(lyrics.isMain)
+            XCTAssertEqual(lyrics.lyrics.line, [LyricLine(start: 1, value: "Hi")], cue)
+        }
     }
 
     func testLongSilencesInLyricsBecomePauses() {

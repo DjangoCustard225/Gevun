@@ -32,6 +32,7 @@ struct QueueSyncView: View {
             if busy { ProgressView() }
             if let message { Text(message).foregroundStyle(.secondary) }
         }
+        .steadyBottom()
         .navigationTitle("Listening queue").pageBackground()
     }
 

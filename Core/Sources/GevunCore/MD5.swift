@@ -6,14 +6,18 @@ public enum SubsonicToken {
         md5(Array((password + salt).utf8))
     }
 
+    // Kept, since every request and every saved cover is hashed.
+    private static let shifts: [UInt32] = [
+        7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
+        5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
+        4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
+        6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
+    ]
+    private static let constants: [UInt32] = (1...64).map { UInt32(abs(sin(Double($0))) * 4294967296.0) }
+    private static let digits = Array("0123456789abcdef".utf8)
+
     static func md5(_ input: [UInt8]) -> String {
-        let shifts: [UInt32] = [
-            7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
-            5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
-            4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
-            6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
-        ]
-        let constants: [UInt32] = (1...64).map { UInt32(abs(sin(Double($0))) * 4294967296.0) }
+        let shifts = shifts, constants = constants, digits = digits
         var bytes = input
         let length = UInt64(bytes.count) * 8
         bytes.append(0x80)
@@ -55,7 +59,15 @@ public enum SubsonicToken {
             state[2] = state[2] &+ c
             state[3] = state[3] &+ d
         }
-        return state.flatMap { word in (0..<4).map { UInt8(truncatingIfNeeded: word >> ($0 * 8)) } }
-            .map { String(format: "%02x", $0) }.joined()
+        var text: [UInt8] = []
+        text.reserveCapacity(32)
+        for word in state {
+            for shift in stride(from: 0, to: 32, by: 8) {
+                let byte = Int(word >> shift & 0xff)
+                text.append(digits[byte >> 4])
+                text.append(digits[byte & 15])
+            }
+        }
+        return String(decoding: text, as: UTF8.self)
     }
 }

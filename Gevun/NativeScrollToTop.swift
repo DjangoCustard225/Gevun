@@ -4,10 +4,15 @@ import UIKit
 /// Keep lazy content laid out at each visible offset during a status-bar return to the top.
 /// All other scroll delegate messages continue to SwiftUI's original delegate.
 struct NativeScrollToTop: UIViewRepresentable {
+    /// For a page that reaches every edge of the screen and sets its own margins. When the tab bar grows back, the
+    /// system would add the mini player's height to them.
+    var setsOwnMargins = false
+
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> Anchor {
         let anchor = Anchor()
+        context.coordinator.setsOwnMargins = setsOwnMargins
         anchor.isUserInteractionEnabled = false
         anchor.isAccessibilityElement = false
         anchor.attach = { [weak coordinator = context.coordinator] view in coordinator?.attach(from: view) }
@@ -40,6 +45,7 @@ struct NativeScrollToTop: UIViewRepresentable {
     }
 
     final class Coordinator: NSObject, UIScrollViewDelegate {
+        var setsOwnMargins = false
         private weak var scrollView: UIScrollView?
         private weak var originalDelegate: UIScrollViewDelegate?
         private var displayLink: CADisplayLink?
@@ -70,6 +76,7 @@ struct NativeScrollToTop: UIViewRepresentable {
                         detach()
                         scrollView = scroll
                     }
+                    if setsOwnMargins { scroll.contentInsetAdjustmentBehavior = .never }
                     if scroll.delegate !== self {
                         cancel()
                         originalDelegate = scroll.delegate

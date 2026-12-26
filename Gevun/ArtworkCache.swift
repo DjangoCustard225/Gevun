@@ -1,5 +1,6 @@
-import UIKit
 import GevunCore
+import SwiftUI
+import UIKit
 
 /// Cover images, from memory first, then this device (downloads and an on-disk cache), then the server.
 @MainActor
@@ -16,13 +17,44 @@ final class ArtworkCache {
     private static let retryDelay: TimeInterval = 300
 
     init() {
-        cache.totalCostLimit = 60 * 1024 * 1024
-        cache.countLimit = 180
+        // About a hundred album covers and several screens of song rows, so going back to a page shows
+        // them at once. The system empties the cache itself when memory runs short.
+        cache.totalCostLimit = 160 * 1024 * 1024
+        cache.countLimit = 600
         Task.detached(priority: .background) { [disk] in await disk.trim() }
     }
 
     func cachedImage(id: String, api: NavidromeAPI, size: Int) -> UIImage? {
         cache.object(forKey: key(id: id, api: api, size: size) as NSString)
+    }
+
+    /// Every size covers are asked for in.
+    private static let sizes = [128, 192, 300, 600, 1200]
+
+    /// The cover at another size that's in memory, to show until the right one is there: the next larger one,
+    /// or else the largest.
+    func standIn(id: String, api: NavidromeAPI, size: Int) -> UIImage? {
+        for other in Self.sizes.filter({ $0 > size }) + Self.sizes.reversed().filter({ $0 < size }) {
+            if let image = cachedImage(id: id, api: api, size: other) { return image }
+        }
+        return nil
+    }
+
+    /// Page colours taken from covers, so a page has its colour from its first frame.
+    private var pageColors: [String: Color] = [:]
+
+    /// The colour for a cover's page, if the cover is in memory at any size or was before.
+    func pageColor(id: String, api: NavidromeAPI) -> Color? {
+        let key = "\(api.instance.id):\(id)"
+        if let color = pageColors[key] { return color }
+        for size in Self.sizes {
+            // Even the smallest one has far more pixels than the colour is taken from.
+            if let image = cachedImage(id: id, api: api, size: size), let color = CoverColor.page(from: image) {
+                pageColors[key] = color
+                return color
+            }
+        }
+        return nil
     }
 
     func image(id: String, api: NavidromeAPI, size: Int = 600) async -> UIImage? {
@@ -63,24 +95,28 @@ final class ArtworkCache {
 
     private func load(id: String, key: String, api: NavidromeAPI, size: Int, online: Bool) -> Task<UIImage?, Never> {
         let local = downloads?.artworkURL(id, instance: api.instance)
-        let disk = disk
-        return Task<UIImage?, Never> {
-            // Files are read off the main thread, several at once.
-            var data = await local.asyncFlatMap { await disk.read($0) }
-            var fetched = false
-            if data == nil { data = await disk.data(for: key) }
-            if data == nil, online, !Task.isCancelled {
-                data = try? await api.artwork(id, size: size)
-                fetched = data != nil
-            }
-            guard let data, !Task.isCancelled, let source = UIImage(data: data) else { return nil }
-            if fetched { await disk.store(data, for: key) }
-            // UIKit decodes and downsamples asynchronously before the image reaches a frame.
-            // Bound the decoded size even when a server ignores the requested thumbnail size.
-            let prepared = await source.byPreparingThumbnail(ofSize: CGSize(width: size, height: size))
-            guard !Task.isCancelled else { return nil }
-            return prepared ?? source
+        return Task { [disk] in
+            await Self.fetch(id: id, key: key, api: api, size: size, online: online, local: local, disk: disk)
         }
+    }
+
+    /// Reads, downloads and decodes a cover away from the main thread from start to finish, so a busy moment
+    /// there, such as a page sliding in, doesn't hold it up between steps. Several run at once.
+    @concurrent private static func fetch(
+        id: String, key: String, api: NavidromeAPI, size: Int, online: Bool, local: URL?, disk: ArtworkDiskCache
+    ) async -> UIImage? {
+        var data = local.flatMap { try? Data(contentsOf: $0) } ?? disk.data(for: key)
+        var fetched = false
+        if data == nil, online, !Task.isCancelled {
+            data = try? await api.artwork(id, size: size)
+            fetched = data != nil
+        }
+        guard let data, !Task.isCancelled, let source = UIImage(data: data) else { return nil }
+        if fetched { disk.store(data, for: key) }
+        // Bound the decoded size even when a server ignores the requested thumbnail size.
+        let prepared = await source.byPreparingThumbnail(ofSize: CGSize(width: size, height: size))
+        guard !Task.isCancelled else { return nil }
+        return prepared ?? source
     }
 
     /// Stops waiting for a fetch. Calling it twice for one caller does nothing more.
@@ -106,6 +142,7 @@ final class ArtworkCache {
         loads.values.forEach { $0.task.cancel() }
         loads.removeAll()
         failures.removeAll()
+        pageColors.removeAll()
         cache.removeAllObjects()
     }
 }
@@ -118,24 +155,27 @@ final class ArtworkDiskCache: Sendable {
     private let directory: URL
     private let limit: Int64 = 200 * 1024 * 1024
 
-    init() {
+    init(folder: String = "Artwork") {
         directory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Artwork", isDirectory: true)
+            .appendingPathComponent(folder, isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
 
-    @concurrent func read(_ url: URL) async -> Data? { try? Data(contentsOf: url) }
-
-    @concurrent func data(for key: String) async -> Data? {
+    /// Reads a file. Not for the main thread.
+    func data(for key: String) -> Data? {
         let url = file(for: key)
         guard let data = try? Data(contentsOf: url) else { return nil }
-        // Marks the file as recently used for trimming.
-        try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: url.path)
+        // Marks the file as recently used for trimming, which the picture doesn't wait for.
+        Task.detached(priority: .background) {
+            try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: url.path)
+        }
         return data
     }
 
-    @concurrent func store(_ data: Data, for key: String) async {
-        try? data.write(to: file(for: key), options: .atomic)
+    /// Saves a picture while it's already being shown.
+    func store(_ data: Data, for key: String) {
+        let url = file(for: key)
+        Task.detached(priority: .utility) { try? data.write(to: url, options: .atomic) }
     }
 
     /// Deletes the least recently used covers once the cache passes its limit. It looks at every
@@ -162,12 +202,5 @@ final class ArtworkDiskCache: Sendable {
 
     private func file(for key: String) -> URL {
         directory.appendingPathComponent(SubsonicToken.hash(password: key, salt: ""))
-    }
-}
-
-extension Optional {
-    fileprivate func asyncFlatMap<Result>(_ transform: (Wrapped) async -> Result?) async -> Result? {
-        guard let value = self else { return nil }
-        return await transform(value)
     }
 }

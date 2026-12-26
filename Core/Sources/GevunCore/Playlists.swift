@@ -29,12 +29,16 @@ public struct Playlist: Codable, Identifiable, Hashable, Sendable {
 
     public var changedDate: Date? {
         guard let changed else { return nil }
+        return Self.precise.date(from: changed) ?? Self.whole.date(from: changed)
+    }
+
+    // Making one takes far longer than using it.
+    private nonisolated(unsafe) static let whole = ISO8601DateFormatter()
+    private nonisolated(unsafe) static let precise = {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = formatter.date(from: changed) { return date }
-        formatter.formatOptions = [.withInternetDateTime]
-        return formatter.date(from: changed)
-    }
+        return formatter
+    }()
 
     /// Trims a typed name, falling back to a default for blank input.
     public static func cleanName(_ name: String) -> String {

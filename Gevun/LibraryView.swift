@@ -49,14 +49,14 @@ enum LibrarySection: String, CaseIterable, Identifiable {
 
 extension LibrarySection {
     /// The page each section opens from the Library page.
-    @MainActor @ViewBuilder var destination: some View {
+    @MainActor @ViewBuilder func destination(_ store: AppStore) -> some View {
         switch self {
         case .albums: LibraryView(category: .albums)
         case .artists: LibraryView(category: .artists)
         case .songs: LibraryView(category: .songs)
-        case .genres: GenresView()
+        case .genres: GenresView(known: store.pages.genres)
         case .playlists: PlaylistsView()
-        case .favorites: FavoritesView()
+        case .favorites: FavoritesView(known: store.pages.favorites)
         case .downloaded: DownloadedView()
         case .recentlyAdded: EmptyView()
         }
@@ -100,6 +100,7 @@ struct LibraryHomeView: View {
             }
             .scrollPageContent()
         }
+        .steadyBottom()
         .navigationTitle(sidebar ? "Recently Added" : "Library")
         .pageBackground()
         .task(id: "\(store.sessionID):\(store.downloads.connected):\(showsRecent)") {
@@ -119,7 +120,7 @@ struct LibraryHomeView: View {
             }
             .padding(.vertical, 14).contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.card)
         .accessibilityIdentifier("library.\(section.rawValue)")
     }
 }
@@ -162,6 +163,7 @@ struct LibrarySectionsView: View {
                 }
             }
         }
+        .steadyBottom()
         .navigationTitle("Library").navigationBarTitleDisplayMode(.inline)
         .pageBackground()
     }
@@ -198,6 +200,7 @@ struct LibraryView: View {
                 }
             }.scrollPageContent()
         }
+        .steadyBottom()
         .navigationTitle(category.title)
         .toolbar {
             if category == .albums {

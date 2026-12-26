@@ -48,6 +48,7 @@ final class DownloadStore {
     /// Sorted lists per server, kept until the library changes, so pages don't re-sort on every redraw.
     @ObservationIgnored private var sortedCopies: [String: [OfflineSong]] = [:]
     @ObservationIgnored private var sortedAlbums: [String: [Album]] = [:]
+    @ObservationIgnored private var sorting: Task<Void, Never>?
     /// Saved songs by key, rebuilt after the library changes, since playback looks them up often.
     @ObservationIgnored private var copyIndex: [DownloadKey: OfflineSong]?
     /// Songs whose cover, album and lyrics were already fetched (or tried) while this connection lasted.
@@ -217,8 +218,7 @@ final class DownloadStore {
         // Reading `savedCopies` first keeps views observing it even when the sorted copy is reused.
         let copies = savedCopies
         if let sorted = sortedCopies[namespace] { return sorted }
-        let sorted = copies.filter { $0.key.namespace == namespace }
-            .sorted { $0.song.title.localizedStandardCompare($1.song.title) == .orderedAscending }
+        let sorted = Self.sorted(copies, namespace)
         sortedCopies[namespace] = sorted
         return sorted
     }
@@ -483,11 +483,37 @@ final class DownloadStore {
             sortedCopies = [:]
             sortedAlbums = [:]
             copyIndex = nil
+            sortAhead()
         }
         if !library.albums.sharesStorage(with: savedAlbums) {
             savedAlbums = library.albums
             sortedAlbums = [:]
+            sortAhead()
         }
+    }
+
+    /// Sorts what's saved off the main thread, so the page of downloads and the artists' pages needn't when
+    /// they open. Waits for a pause in the changes, such as while an album downloads.
+    private func sortAhead() {
+        sorting?.cancel()
+        sorting = Task { [weak self] in
+            guard (try? await Task.sleep(for: .milliseconds(300))) != nil, let library = self?.library else { return }
+            let sorted = await Task.detached(priority: .utility) {
+                Set(library.copies.map(\.key.namespace)).map { namespace in
+                    (namespace, Self.sorted(library.copies, namespace), library.downloadedAlbums(namespace: namespace))
+                }
+            }.value
+            guard !Task.isCancelled, let self else { return }
+            for (namespace, copies, albums) in sorted {
+                if sortedCopies[namespace] == nil { sortedCopies[namespace] = copies }
+                if sortedAlbums[namespace] == nil { sortedAlbums[namespace] = albums }
+            }
+        }
+    }
+
+    private nonisolated static func sorted(_ copies: [OfflineSong], _ namespace: String) -> [OfflineSong] {
+        copies.filter { $0.key.namespace == namespace }
+            .sorted { $0.song.title.localizedStandardCompare($1.song.title) == .orderedAscending }
     }
 
     /// Saves the index off the main thread, so a large library never costs a frame. Changes made while

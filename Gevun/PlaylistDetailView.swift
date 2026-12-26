@@ -5,7 +5,6 @@ import GevunCore
 struct PlaylistDetailView: View {
     @Environment(\.appTheme) private var theme
     @Environment(AppStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
     private var player: PlayerStore { store.player }
     let playlist: Playlist
     @State private var detail: Playlist?
@@ -22,6 +21,14 @@ struct PlaylistDetailView: View {
     @State private var deleting: Playlist?
     @State private var addingSongs = false
     @State private var editing = false
+
+    /// Starts with the playlist as it was `known` on an earlier visit.
+    init(playlist: Playlist, known: Playlist? = nil) {
+        self.playlist = playlist
+        guard let known else { return }
+        _songs = State(initialValue: known.songs)
+        _loading = State(initialValue: false)
+    }
 
     /// The latest listing wins over the copy this page was opened with, so renames show at once.
     private var shown: Playlist {
@@ -43,7 +50,7 @@ struct PlaylistDetailView: View {
     }
 
     var body: some View {
-        ArtworkPage(coverArt: shown.coverArt, coverCard: true) { alignment in
+        ArtworkPage(cover: .cover(shown.coverArt)) { alignment in
             heading(alignment)
             PlaybackButtons(kind: "playlist", songs: songs, alignment: alignment) { keepDownloadedButton }
         } content: {
@@ -68,13 +75,13 @@ struct PlaylistDetailView: View {
         ) { playlist, name in
             Task { await store.renamePlaylist(playlist, to: name) }
         }
-        .playlistDeleteConfirmation($deleting) { dismiss() }
+        .playlistDeleteConfirmation($deleting, closesPage: true)
         .sharePresentation()
     }
 
     private func heading(_ alignment: HorizontalAlignment) -> some View {
         VStack(alignment: alignment, spacing: 10) {
-            Text(shown.name).collectionTitle(alignment)
+            Text(shown.name).collectionTitle()
             if !caption.isEmpty {
                 Text(caption).font(.footnote.weight(.semibold)).foregroundStyle(.primary.opacity(0.6))
             }
@@ -117,7 +124,7 @@ struct PlaylistDetailView: View {
     }
 
     private var actions: some View {
-        Menu {
+        Menu("Playlist actions", systemImage: "ellipsis") {
             Section {
                 PlayActions(songs: songs)
                 QueueActions(songs: songs)
@@ -146,10 +153,7 @@ struct PlaylistDetailView: View {
                     Button("Delete Playlist", systemImage: "trash", role: .destructive) { deleting = shown }
                 }
             }
-        } label: {
-            Image(systemName: "ellipsis").foregroundStyle(.primary)
         }
-        .accessibilityLabel("Playlist actions")
     }
 
     @ViewBuilder private var emptyPlaylist: some View {
@@ -171,7 +175,7 @@ struct PlaylistDetailView: View {
         guard let api = store.api else { return }
         let token = UUID()
         revision = token
-        loading = true
+        loading = songs.isEmpty
         message = nil
         let key = loadKey
         defer {
@@ -182,7 +186,7 @@ struct PlaylistDetailView: View {
             }
         }
         // Kept playlists open from their saved copy, so they work offline and show at once.
-        if detail == nil, let saved = await store.savedPlaylistSongs(playlist.id) {
+        if detail == nil, songs.isEmpty, let saved = await store.savedPlaylistSongs(playlist.id) {
             guard revision == token else { return }
             songs = saved
         }
@@ -193,8 +197,10 @@ struct PlaylistDetailView: View {
         do {
             let value = try await api.playlist(playlist.id)
             guard !Task.isCancelled, revision == token, store.api === api else { return }
-            detail = value
-            songs = value.songs
+            if detail != value { detail = value }
+            let latest = value.songs
+            if songs != latest { songs = latest }
+            store.pages[playlist: playlist.id] = value
             store.syncOfflinePlaylist(playlist.id, songs: value.songs)
         } catch {
             if !Task.isCancelled, revision == token, store.api === api, songs.isEmpty {

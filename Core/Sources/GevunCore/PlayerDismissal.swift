@@ -5,8 +5,6 @@ public struct PlayerDismissalPhysics {
     public let height: Double
     public init(height: Double) { self.height = max(1, height) }
     public var threshold: Double { min(180, max(110, height * 0.18)) }
-    public var hiddenOffset: Double { height + 48 }
-    public var dismissalTarget: Double { height + 80 }
     private var resistanceStart: Double { height * 0.6 }
     private var resistanceLength: Double { height * 0.25 }
 
@@ -38,28 +36,47 @@ public struct PlayerDismissalPhysics {
     }
 }
 
-/// Exact critically damped spring integration, independent of display refresh rate.
-public struct PlayerSpring {
-    public private(set) var position: Double
-    public private(set) var velocity: Double
-    public let target: Double
-    public let frequency: Double
+/// A spring's motion worked out ahead of time, so the system can play it without the app's help.
+public struct PlayerSpring: Sendable {
+    public let response: Double
+    public let damping: Double
 
-    public init(position: Double, velocity: Double, target: Double, frequency: Double) {
-        self.position = position
-        self.velocity = velocity
-        self.target = target
-        self.frequency = max(1, frequency)
+    public init(response: Double, damping: Double) {
+        self.response = response
+        self.damping = min(1, max(0, damping))
     }
 
-    public mutating func advance(by seconds: Double) {
-        let time = max(0, seconds)
-        let displacement = position - target
-        let coefficient = velocity + frequency * displacement
-        let decay = exp(-frequency * time)
-        position = target + (displacement + coefficient * time) * decay
-        velocity = (velocity - frequency * coefficient * time) * decay
+    /// How much of the way is left, from 1 at the start to 0 at rest. `velocity` is how fast the distance
+    /// still grows when the spring takes over, in distances per second.
+    public func remaining(at time: Double, velocity: Double = 0) -> Double {
+        guard time > 0 else { return 1 }
+        let speed = 2 * Double.pi / response, turn = speed * (1 - damping * damping).squareRoot()
+        let push = velocity + damping * speed
+        guard turn > 0.001 else { return exp(-speed * time) * (1 + push * time) }
+        return exp(-damping * speed * time) * (cos(turn * time) + push / turn * sin(turn * time))
     }
+}
 
-    public var isSettled: Bool { abs(position - target) < 0.1 && abs(velocity) < 2 }
+/// How visible each part is while the mini player grows into the full screen (`progress` 0 to 1) and shrinks
+/// back, measured from Apple Music.
+public enum PlayerMorph {
+    /// The mini player's title and buttons, which leave early as it opens.
+    public static func row(opening progress: Double) -> Double { max(0, 1 - 1.53 * pow(max(0, progress), 1.5)) }
+    /// The player's title and controls.
+    public static func controls(opening progress: Double) -> Double { progress * progress }
+    /// The cover's colours, over the glass.
+    public static func backdrop(opening progress: Double) -> Double { progress * progress * progress }
+    /// Closing, the card stays solid until it's nearly the size of the mini player.
+    public static func backdrop(closing progress: Double) -> Double { ramp(progress, from: 0.2, to: 0.55) }
+    /// Sideways, the player's title is as high as the mini player's, so it leaves sooner.
+    public static func controls(closing progress: Double, sideways: Bool = false) -> Double {
+        sideways ? ramp(progress, from: 0.7, to: 1) : ramp(progress, from: 0.2, to: 0.5)
+    }
+    /// The shade over the page behind, by how much of the screen the card has covered.
+    public static func shade(covering progress: Double) -> Double { 0.53 * min(1, max(0, progress)) }
+
+    private static func ramp(_ value: Double, from start: Double, to end: Double) -> Double {
+        let share = min(1, max(0, (value - start) / (end - start)))
+        return share * share * (3 - 2 * share)
+    }
 }

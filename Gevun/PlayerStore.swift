@@ -12,26 +12,35 @@ final class PlaybackInterfaceState {
     fileprivate(set) var queue = PlaybackQueue()
     /// The playing song's ID, changed only when a different song starts.
     private(set) var currentID: String?
+    /// Changed only when the first song starts or the last one goes.
+    private(set) var hasSong = false
     var current: Song? { queue.current }
     fileprivate(set) var expanded = false
     fileprivate(set) var isPlaying = false
     fileprivate(set) var buffering = false
     fileprivate(set) var error: String?
+    /// Changes each time a song starts, even the same one again.
+    fileprivate(set) var playbackID = UUID()
+    fileprivate(set) var duration: Double = 0
+    fileprivate(set) var canSeek = false
+    /// The time played in whole seconds. What moves more smoothly follows `PlayerStore.elapsed` by itself.
+    fileprivate(set) var seconds = 0
     /// The playing audio's levels, which drive the visualizer beside the playing song.
     let levels = AudioLevelMeter()
 
     fileprivate func update(queue: PlaybackQueue) {
         self.queue = queue
         if currentID != queue.current?.id { currentID = queue.current?.id }
+        if hasSong != (currentID != nil) { hasSong.toggle() }
     }
 }
 
 @MainActor
-final class PlayerStore: ObservableObject {
+final class PlayerStore {
     let interface = PlaybackInterfaceState()
     lazy var listening = ListeningSessionStore(player: self)
     private(set) var interactionRevision = 0
-    @Published private(set) var queue = PlaybackQueue() {
+    private(set) var queue = PlaybackQueue() {
         didSet {
             interface.update(queue: queue)
             lookahead = nil
@@ -41,14 +50,23 @@ final class PlayerStore: ObservableObject {
     @Published private(set) var isPlaying = false {
         didSet { if interface.isPlaying != isPlaying { interface.isPlaying = isPlaying } }
     }
-    @Published private(set) var buffering = false {
+    private(set) var buffering = false {
         didSet { if interface.buffering != buffering { interface.buffering = buffering } }
     }
-    @Published private(set) var elapsed: Double = 0
-    @Published private(set) var duration: Double = 0
-    @Published private(set) var canSeek = false
-    @Published private(set) var playbackID = UUID()
-    @Published var error: String? {
+    @Published private(set) var elapsed: Double = 0 {
+        didSet {
+            let seconds = elapsed.isFinite ? Int(elapsed) : 0
+            if interface.seconds != seconds { interface.seconds = seconds }
+        }
+    }
+    private(set) var duration: Double = 0 {
+        didSet { if interface.duration != duration { interface.duration = duration } }
+    }
+    private(set) var canSeek = false {
+        didSet { if interface.canSeek != canSeek { interface.canSeek = canSeek } }
+    }
+    private(set) var playbackID = UUID() { didSet { interface.playbackID = playbackID } }
+    var error: String? {
         didSet { if interface.error != error { interface.error = error } }
     }
     @Published var expanded = false {
@@ -83,8 +101,10 @@ final class PlayerStore: ObservableObject {
     private var artworkTask: Task<Void, Never>?
     private var assetTimingTask: Task<Void, Never>?
     private let artwork: ArtworkCache
+    private let motionArtwork: MotionArtworkStore
     private let downloads: DownloadStore
     private var mediaArtwork: MPMediaItemArtwork?
+    private var silence: AVAudioPlayer?
     private var artworkRevision: UUID?
     private var publication = NowPlayingPublication()
     private var timeline = PlaybackTimeline()
@@ -106,13 +126,16 @@ final class PlayerStore: ObservableObject {
     let scrobbles = ScrobbleQueue()
     var current: Song? { queue.current }
 
-    init(artwork: ArtworkCache, downloads: DownloadStore) {
+    init(artwork: ArtworkCache, motionArtwork: MotionArtworkStore, downloads: DownloadStore) {
         self.artwork = artwork
+        self.motionArtwork = motionArtwork
         self.downloads = downloads
+        interface.playbackID = playbackID
         StreamFiles.removeAll()
         configurePlayerObservation()
         configureAudioObservation()
         remoteCommands = RemotePlaybackCommands(player: self)
+        motionArtwork.onChange = { [weak self] in self?.updateNowPlaying(force: true) }
     }
 
     private func configurePlayerObservation() {
@@ -131,10 +154,7 @@ final class PlayerStore: ObservableObject {
                 [weak self] player, _ in
                 Task { @MainActor in
                     guard let self, self.player === player else { return }
-                    let playing = player.timeControlStatus == .playing
-                    let buffering = player.timeControlStatus == .waitingToPlayAtSpecifiedRate
-                    if self.isPlaying != playing { self.isPlaying = playing }
-                    if self.buffering != buffering { self.buffering = buffering }
+                    self.refreshState()
                     self.tick()
                     self.updateNowPlaying()
                 }
@@ -149,6 +169,15 @@ final class PlayerStore: ObservableObject {
         observeCurrentItem(AVPlayerItem.failedToPlayToEndTimeNotification) { store, _ in
             store.recover(or: "Playback was interrupted by the server. Try this track again.")
         }
+    }
+
+    private func refreshState() {
+        let status = player.timeControlStatus
+        // The system calls a song paused until it starts to load, which would flash by on every skip.
+        let opening = wantsPlayback && status == .paused && player.currentItem?.status == .unknown
+        let playing = status == .playing, waiting = status == .waitingToPlayAtSpecifiedRate || opening
+        if isPlaying != playing { isPlaying = playing }
+        if buffering != waiting { buffering = waiting }
     }
 
     /// Runs `handler` on the main actor when `name` is posted for the item that is playing now.
@@ -277,6 +306,7 @@ final class PlayerStore: ObservableObject {
         wantsPlayback = false
         resumeAfterInterruption = false
         pauseAudio()
+        refreshState()
         tick()
         listening.checkpoint(urgent: true)
         updateNowPlaying()
@@ -439,6 +469,7 @@ final class PlayerStore: ObservableObject {
         buffering = false
         error = nil
         expanded = false
+        motionArtwork.follow(nil)
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
@@ -464,10 +495,42 @@ final class PlayerStore: ObservableObject {
         artworkTask = nil
     }
 
-    private func activateAudio() throws {
+    /// Describes the app's audio to the system without interrupting what other apps are playing.
+    private func configureAudio() throws {
         let session = AVAudioSession.sharedInstance()
+        // Setting it again would hold up the interface each time playback starts.
+        guard session.category != .playback || session.routeSharingPolicy != .longFormAudio else { return }
         try session.setCategory(.playback, mode: .default, policy: .longFormAudio)
-        try session.setActive(true)
+    }
+
+    /// Makes the song that's paused show in the system's list of speakers. iOS names only the last app that
+    /// played something, and a song from an earlier launch hasn't, so this plays a moment of silence. It
+    /// leaves other apps' music alone.
+    func claimNowPlaying() {
+        guard current != nil, !wantsPlayback, !AVAudioSession.sharedInstance().isOtherAudioPlaying else { return }
+        do {
+            try activateAudio()
+            let silence = try silence ?? AVAudioPlayer(data: Self.silentClip)
+            self.silence = silence
+            silence.currentTime = 0
+            silence.play()
+            updateNowPlaying(force: true)
+        } catch { /* The list of speakers still works without the song's name. */  }
+    }
+
+    /// Half a second of silence, as a WAV file.
+    private static let silentClip: Data = {
+        let rate: UInt32 = 8000, size = rate
+        func bytes(_ value: some FixedWidthInteger) -> Data { withUnsafeBytes(of: value.littleEndian) { Data($0) } }
+        var clip = Data("RIFF".utf8) + bytes(36 + size) + Data("WAVEfmt ".utf8) + bytes(UInt32(16))
+        clip += bytes(UInt16(1)) + bytes(UInt16(1)) + bytes(rate) + bytes(rate * 2) + bytes(UInt16(2))
+        clip += bytes(UInt16(16)) + Data("data".utf8) + bytes(size)
+        return clip + Data(count: Int(size))
+    }()
+
+    private func activateAudio() throws {
+        try configureAudio()
+        try AVAudioSession.sharedInstance().setActive(true)
     }
 
     func restorePaused(_ saved: ListeningSession) {
@@ -480,7 +543,12 @@ final class PlayerStore: ObservableObject {
         timeline.reset(duration: Double(current?.duration ?? 0))
         timeline.restorePosition(saved.position)
         publishTimeline()
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        mediaArtwork = nil
+        artworkRevision = nil
+        // The lock screen and the list of speakers show the song before it's played.
+        try? configureAudio()
+        updateNowPlaying()
+        if let id = current?.coverArt, let api { loadArtwork(id: id, api: api, playbackID: playbackID) }
     }
 
     func restore(_ saved: SavedPlayQueue) {
@@ -543,6 +611,7 @@ final class PlayerStore: ObservableObject {
         scrobbled = false
         mediaArtwork = nil
         artworkRevision = nil
+        motionArtwork.follow(song, next: queue.upcoming.first)
     }
 
     /// Watches the current player's new item, and loads what goes with it.
@@ -557,7 +626,9 @@ final class PlayerStore: ObservableObject {
                     self.seek(position)
                     if self.wantsPlayback { self.player.play() }
                 }
-                if item.status == .failed {
+                if item.status != .failed {
+                    self.refreshState()
+                } else {
                     self.recover(
                         or:
                             "This file couldn't be played. Check the connection or download it again in a supported format."
@@ -769,7 +840,7 @@ final class PlayerStore: ObservableObject {
         }
         publishTimeline()
         if !scrobbled, duration > 30, timeline.listeningTime >= min(duration / 2, 240),
-            UserDefaults.standard.bool(forKey: PreferenceKey.scrobbleEnabled), let song = current, let api
+            PlaybackSettings.reportsListens, let song = current, let api
         {
             scrobbled = true
             let connected = downloads.connected
@@ -895,6 +966,7 @@ final class PlayerStore: ObservableObject {
         player.currentItem?.cancelPendingSeeks()
         finishFade()
         player.pause()
+        refreshState()
         canSeek = false
         error = message
         updateNowPlaying()
@@ -918,8 +990,15 @@ final class PlayerStore: ObservableObject {
         }
     }
 
+    /// Looks for the current album's moving cover, or stops showing it, after a change in Settings.
+    func refreshMotionArtwork() {
+        motionArtwork.follow(current, next: queue.upcoming.first)
+        updateNowPlaying(force: true)
+    }
+
     private func updateNowPlaying(force: Bool = false) {
         guard let song = current else { return }
+        motionArtwork.follow(song, next: queue.upcoming.first)
         let rate: Float =
             timeline.pendingSeek == nil && error == nil && wantsPlayback && player.timeControlStatus == .playing
             ? player.rate : 0
@@ -929,7 +1008,9 @@ final class PlayerStore: ObservableObject {
             failed: error != nil)
         guard publication.shouldPublish(state, force: force) else { return }
         // Capture the precise reference time on transport changes rather than the last UI tick.
-        let actualTime = player.currentItem?.currentTime().seconds ?? .nan
+        // A song that isn't ready has nothing better to offer, and asking would hold up the app until it has opened.
+        let item = player.currentItem
+        let actualTime = item?.status == .readyToPlay ? item?.currentTime().seconds ?? .nan : .nan
         let position = timeline.pendingSeek == nil && actualTime.isFinite ? max(0, actualTime) : elapsed
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: song.title, MPMediaItemPropertyArtist: song.artistName,
@@ -939,6 +1020,7 @@ final class PlayerStore: ObservableObject {
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
         ]
         if let mediaArtwork { info[MPMediaItemPropertyArtwork] = mediaArtwork }
+        info.merge(motionArtwork.nowPlayingInfo) { $1 }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }
 

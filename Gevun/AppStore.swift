@@ -5,6 +5,8 @@ import GevunCore
 @MainActor
 @Observable
 final class AppStore {
+    /// Where the mini player is, for the player to grow out of.
+    @ObservationIgnored let miniPlayer = MiniPlayerAnchor()
     private(set) var instances: [Instance] = []
     private(set) var activeID: UUID?
     private(set) var downloadNamespace: String?
@@ -41,6 +43,9 @@ final class AppStore {
     var playerPanelRequest: PlayerPanel?
     let player: PlayerStore
     let artwork: ArtworkCache
+    @ObservationIgnored let pages = PageCache()
+    let motionArtwork: MotionArtworkStore
+    let artistPictures: ArtistPictureStore
     let downloads: DownloadStore
     let appearance = ArtworkAppearance()
     @ObservationIgnored private var libraryRevisions: [LibraryCategory: UUID] = [:]
@@ -59,8 +64,12 @@ final class AppStore {
         self.downloads = downloads
         artwork.downloads = downloads
         self.artwork = artwork
-        self.player = PlayerStore(artwork: artwork, downloads: downloads)
-        PreferenceKey.retired.forEach(UserDefaults.standard.removeObject(forKey:))
+        let appleMusic = AppleMusicClient()
+        let motionArtwork = MotionArtworkStore(client: appleMusic)
+        self.motionArtwork = motionArtwork
+        artistPictures = ArtistPictureStore(client: appleMusic)
+        self.player = PlayerStore(artwork: artwork, motionArtwork: motionArtwork, downloads: downloads)
+        PreferenceKey.migrate()
         do {
             instances = try Credentials.read()
             let selected = UserDefaults.standard.string(forKey: PreferenceKey.activeInstance).flatMap(
@@ -177,6 +186,7 @@ final class AppStore {
         newPlaylistRequest = nil
         serverVersion = ""
         artwork.clear()
+        pages.clear()
     }
 
     /// Shows this server's lists from the last session while fresh copies load. Lists that have
@@ -250,7 +260,9 @@ final class AppStore {
             case .artists:
                 let values = try await api.artists()
                 guard libraryRevisions[category] == revision, self.api === api, !Task.isCancelled else { return }
-                artists = values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+                let sorted = await values.sortedByName { $0.name }
+                guard libraryRevisions[category] == revision, self.api === api, !Task.isCancelled else { return }
+                artists = sorted
             case .songs:
                 let offset = more ? songOffset : 0
                 let page = try await api.songs(offset: offset)
@@ -286,6 +298,26 @@ final class AppStore {
     func playAlbum(_ album: Album, shuffle: Bool = false, downloadedOnly: Bool = false) async {
         if let tracks = await tracks(of: album, downloadedOnly: downloadedOnly) {
             player.start(tracks, shuffle: shuffle)
+        }
+    }
+
+    /// Plays every song on `albums` in order, or shuffled.
+    func playAlbums(_ albums: [Album], shuffle: Bool = false) async {
+        guard let api else { return }
+        let session = sessionID, namespace = DownloadKey.namespace(for: api.instance)
+        var tracks: [String: [Song]] = [:]
+        if downloads.connected {
+            await withTaskGroup(of: (String, [Song]?).self) { group in
+                for album in albums { group.addTask { (album.id, try? await api.album(album.id).songs) } }
+                for await (id, songs) in group { tracks[id] = songs }
+            }
+        }
+        guard sessionID == session, !Task.isCancelled else { return }
+        let songs = albums.flatMap { tracks[$0.id] ?? downloads.savedSongs(albumID: $0.id, namespace: namespace) }
+        if songs.isEmpty {
+            notice = "These songs couldn’t load. Check your connection and try again."
+        } else {
+            player.start(songs, shuffle: shuffle)
         }
     }
 
@@ -373,7 +405,8 @@ final class AppStore {
         do {
             let values = try await api.playlists()
             guard playlistsToken == token, self.api === api, !Task.isCancelled else { return }
-            playlists = values.sorted { ($0.changedDate ?? .distantPast) > ($1.changedDate ?? .distantPast) }
+            // Reading a date takes longer than comparing two, so each is read once.
+            playlists = values.map { ($0, $0.changedDate ?? .distantPast) }.sorted { $0.1 > $1.1 }.map(\.0)
             playlistsLoaded = true
             saveSnapshot()
         } catch {

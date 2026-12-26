@@ -47,52 +47,41 @@ final class PlayerDismissalTests: XCTestCase {
         XCTAssertEqual(PlayerDismissalPhysics(height: 1400).threshold, 180)
     }
 
-    func testSpringMatchesAcrossRefreshRatesAndDroppedFrames() {
-        func advance(_ intervals: [Double]) -> PlayerSpring {
-            var spring = PlayerSpring(position: 200, velocity: 700, target: 0, frequency: 18)
-            for interval in intervals { spring.advance(by: interval) }
-            return spring
-        }
-        let sixty = advance(Array(repeating: 1.0 / 60, count: 30))
-        let oneTwenty = advance(Array(repeating: 1.0 / 120, count: 60))
-        let dropped = advance([0.1, 0.2, 0.2])
-        XCTAssertEqual(sixty.position, oneTwenty.position, accuracy: 0.000001)
-        XCTAssertEqual(sixty.velocity, oneTwenty.velocity, accuracy: 0.000001)
-        XCTAssertEqual(sixty.position, dropped.position, accuracy: 0.000001)
-        XCTAssertEqual(sixty.velocity, dropped.velocity, accuracy: 0.000001)
-    }
-
-    func testReturnPreservesReleaseDirectionAndSettlesWithoutCrossingTop() {
-        for velocity in [-3600.0, -500, 0, 1000, 3000] {
-            var spring = PlayerSpring(position: 200, velocity: velocity, target: 0, frequency: 18)
-            for _ in 0..<120 {
-                spring.advance(by: 1.0 / 120)
-                XCTAssertGreaterThanOrEqual(spring.position, 0)
-            }
-            XCTAssertTrue(spring.isSettled)
-        }
-        var downward = PlayerSpring(position: 200, velocity: 1000, target: 0, frequency: 18)
-        downward.advance(by: 1.0 / 120)
-        XCTAssertGreaterThan(downward.position, 200)
-    }
-
-    func testDismissalMovesMonotonicallyUntilFullyOffscreen() {
-        for height in [375.0, 850, 1366] {
-            let motion = PlayerDismissalPhysics(height: height)
-            for velocity in [0.0, 900, 4000] {
-                let initial = motion.threshold
-                var spring = PlayerSpring(
-                    position: initial, velocity: min(velocity, 14 * (motion.dismissalTarget - initial)),
-                    target: motion.dismissalTarget, frequency: 14)
-                var previous = initial
-                for _ in 0..<120 {
-                    spring.advance(by: 1.0 / 120)
-                    XCTAssertGreaterThanOrEqual(spring.position, previous)
-                    XCTAssertLessThanOrEqual(spring.position, motion.dismissalTarget)
-                    previous = spring.position
-                }
-                XCTAssertGreaterThan(spring.position, motion.hiddenOffset)
+    func testSpringStartsWhereItIsAndSettles() {
+        for damping in [0.45, 0.8, 1] {
+            for velocity in [0.0, 12] {
+                let spring = PlayerSpring(response: 0.35, damping: damping)
+                XCTAssertEqual(spring.remaining(at: 0, velocity: velocity), 1)
+                let speed = (spring.remaining(at: 0.00001, velocity: velocity) - 1) / 0.00001
+                XCTAssertEqual(speed, velocity, accuracy: 0.02)
+                XCTAssertEqual(spring.remaining(at: 1.5, velocity: velocity), 0, accuracy: 0.001)
             }
         }
+    }
+
+    func testSpringWithoutBounceNeverPassesItsTarget() {
+        let spring = PlayerSpring(response: 0.35, damping: 1)
+        var previous = 1.0
+        for frame in 1...120 {
+            let remaining = spring.remaining(at: Double(frame) / 120)
+            XCTAssertGreaterThan(remaining, 0)
+            XCTAssertLessThan(remaining, previous)
+            previous = remaining
+        }
+    }
+
+    func testMorphStartsAsTheMiniPlayerAndEndsAsTheFullScreen() {
+        XCTAssertEqual(PlayerMorph.row(opening: 0), 1)
+        XCTAssertEqual(PlayerMorph.row(opening: 1), 0)
+        for part in [
+            PlayerMorph.controls(opening:), PlayerMorph.backdrop(opening:), { PlayerMorph.controls(closing: $0) },
+            { PlayerMorph.controls(closing: $0, sideways: true) },
+            PlayerMorph.backdrop(closing:),
+        ] {
+            XCTAssertEqual(part(0), 0)
+            XCTAssertEqual(part(1), 1)
+            for step in 1...50 { XCTAssertGreaterThanOrEqual(part(Double(step) / 50), part(Double(step - 1) / 50)) }
+        }
+        XCTAssertEqual(PlayerMorph.shade(covering: -0.1), 0)
     }
 }

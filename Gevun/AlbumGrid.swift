@@ -15,9 +15,6 @@ struct AlbumCard: View {
 }
 
 struct AlbumGrid: View {
-    @Environment(AppStore.self) private var store
-    @Environment(\.appTheme) private var theme
-    @Environment(\.openAlbum) private var openAlbum
     let albums: [Album]
     var downloadedOnly = false
     var body: some View {
@@ -26,25 +23,34 @@ struct AlbumGrid: View {
             alignment: .leading, spacing: 16
         ) {
             ForEach(albums) { album in
-                NavigationLink(value: LibraryPage.album(album, downloadedOnly: downloadedOnly)) {
-                    AlbumCard(album: album)
-                }
-                .buttonStyle(.plain).hoverEffect(.lift)
-                .accessibilityIdentifier("album-card")
-                .contextMenu {
-                    // Tapping a custom preview only closes the menu, so this opens the album instead.
-                    if let openAlbum {
-                        Button("Go to Album", systemImage: "info.circle") {
-                            openAlbum(album, downloadedOnly)
-                        }
-                    }
-                    AlbumActions(album: album, downloadedOnly: downloadedOnly)
-                } preview: {
-                    // Previews are drawn outside this view, so hand them what the artwork needs.
-                    AlbumPreview(album: album).environment(store).environment(\.appTheme, theme)
-                }
+                AlbumLink(album: album, downloadedOnly: downloadedOnly) { AlbumCard(album: album) }
+                    .accessibilityIdentifier("album-card")
             }
         }
+    }
+}
+
+/// Opens an album when tapped, and its preview and actions when held.
+struct AlbumLink<Label: View>: View {
+    @Environment(AppStore.self) private var store
+    @Environment(\.appTheme) private var theme
+    @Environment(\.openAlbum) private var openAlbum
+    let album: Album
+    var downloadedOnly = false
+    @ViewBuilder var label: Label
+    var body: some View {
+        NavigationLink(value: LibraryPage.album(album, downloadedOnly: downloadedOnly)) { label }
+            .buttonStyle(CardButtonStyle(dims: false)).hoverEffect(.lift)
+            .contextMenu {
+                // Tapping a custom preview only closes the menu, so this opens the album instead.
+                if let openAlbum {
+                    Button("Go to Album", systemImage: "info.circle") { openAlbum(album, downloadedOnly) }
+                }
+                AlbumActions(album: album, downloadedOnly: downloadedOnly)
+            } preview: {
+                // Previews are drawn outside this view, so hand them what the artwork needs.
+                AlbumPreview(album: album).environment(store).environment(\.appTheme, theme)
+            }
     }
 }
 

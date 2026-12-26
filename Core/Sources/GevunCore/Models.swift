@@ -50,6 +50,12 @@ public struct Album: Codable, Identifiable, Hashable, Sendable {
     public let genre: String?
     public var starred: String?
     public let song: [Song]?
+    /// When the music first came out, then when this edition did. Servers send as much as the files say.
+    public var originalReleaseDate: ReleaseDate? = nil
+    public var releaseDate: ReleaseDate? = nil
+    /// Such as "album", "single" or "compilation", often empty.
+    public var releaseTypes: [String]? = nil
+    public var isCompilation: Bool? = nil
     public var artistName: String {
         ArtistCredit.display(displayArtist, credits: artists, fallback: artist) ?? "Unknown artist"
     }
@@ -219,7 +225,8 @@ public enum TimeLabel {
     public static func clock(_ seconds: Double) -> String {
         guard seconds.isFinite else { return "0:00" }
         let value = Int(max(0, seconds))
-        return String(format: "%d:%02d", value / 60, value % 60)
+        let rest = value % 60
+        return "\(value / 60):\(rest < 10 ? "0" : "")\(rest)"
     }
 
     public static func duration(_ seconds: Int) -> String {

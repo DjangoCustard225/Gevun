@@ -4,8 +4,9 @@ import GevunCore
 struct SettingsView: View {
     @Environment(\.appTheme) private var theme
     @Environment(AppStore.self) private var store
-    @AppStorage(PreferenceKey.scrobbleEnabled) private var scrobble = false
+    @AppStorage(PreferenceKey.scrobbleEnabled) private var scrobble = true
     @AppStorage(PreferenceKey.appearance) private var appearance = AppearanceMode.dark
+    @AppStorage(PreferenceKey.enrichArtistPage) private var enrichArtistPage = true
     @AppStorage(PreferenceKey.streamQualityWiFi) private var wifiQuality = PlaybackSettings.defaultQuality
     @AppStorage(PreferenceKey.streamQualityCellular) private var cellularQuality = PlaybackSettings.defaultQuality
     @State private var editing: Instance?
@@ -70,11 +71,16 @@ struct SettingsView: View {
             }.listRowBackground(theme.surface)
 
             Section("Appearance") {
-                Picker("Appearance", selection: $appearance) {
+                Picker(selection: $appearance) {
                     ForEach(AppearanceMode.allCases) { Text($0.title).tag($0) }
+                } label: {
+                    Label("Theme", systemImage: "circle.lefthalf.filled")
                 }
-                .pickerStyle(.segmented).labelsHidden()
-            }.listRowBackground(theme.surface)
+                .pickerStyle(.menu)
+                Toggle("Enrich Artist Page", systemImage: "sparkles", isOn: $enrichArtistPage).tint(theme.switchTint)
+                    .onChange(of: enrichArtistPage) { store.player.refreshMotionArtwork() }
+            }
+            .listRowBackground(theme.surface)
 
             Section {
                 NavigationLink {
@@ -108,6 +114,7 @@ struct SettingsView: View {
             }.listRowBackground(theme.surface)
         }
         .listSectionSpacing(.compact)
+        .steadyBottom()
         .navigationTitle("Settings").pageBackground()
         .sheet(item: $editing) { instance in ConnectionView(editing: instance).environment(store) }
         .confirmationDialog(
@@ -195,6 +202,7 @@ private struct CrossfadeSettings: View {
             }
             .listRowBackground(theme.surface)
         }
+        .steadyBottom()
         .navigationTitle("Crossfade").navigationBarTitleDisplayMode(.inline)
         .pageBackground()
     }
@@ -222,15 +230,17 @@ private struct AboutGevunView: View {
             }.listRowBackground(theme.surface)
             Section("Listening history") {
                 Text(
-                    "Off by default. When enabled, listens are reported after half a track or four minutes of playback. Your server may forward them to its configured scrobbling services."
+                    "On by default; you can turn it off in Settings. Listens are reported after half a track or four minutes of playback. Your server may forward them to its configured scrobbling services."
                 )
             }.listRowBackground(theme.surface)
             Section("Privacy") {
                 Text(
-                    "Credentials are saved in Keychain. Music streams directly from your server. Gevun has no analytics or advertising."
+                    "Credentials are saved in Keychain. Music streams directly from your server. Enrich Artist Page looks artists and albums up on Apple Music by name for photos and animated covers; you can turn it off in Settings. Gevun has no analytics or advertising."
                 )
             }.listRowBackground(theme.surface)
-        }.listSectionSpacing(.compact).navigationTitle("About Gevun").navigationBarTitleDisplayMode(.inline)
-            .pageBackground()
+        }.steadyBottom().listSectionSpacing(.compact).navigationTitle("About Gevun").navigationBarTitleDisplayMode(
+            .inline
+        )
+        .pageBackground()
     }
 }

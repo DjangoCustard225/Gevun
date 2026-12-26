@@ -47,7 +47,7 @@ struct DownloadedSongRow: View {
                 }
                 .padding(.vertical, 4).contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(CardButtonStyle(dims: false))
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityHint(isCurrent ? "Toggle playback" : "Play downloaded song")
             Menu {

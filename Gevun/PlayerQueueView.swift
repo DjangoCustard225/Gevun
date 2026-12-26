@@ -7,12 +7,14 @@ import UIKit
 struct PlayerQueueView: View {
     /// Shuffle, repeat and crossfade above the songs. Off beside controls that already have them.
     let showsModes: Bool
+    /// A hidden queue changes without animating.
+    let isVisible: Bool
     @Environment(\.appTheme) private var theme
     @Environment(AppStore.self) private var store
+    @Environment(ArtworkAppearance.self) private var appearance
     @Environment(PlaybackInterfaceState.self) private var interface
     @Environment(SharePresenter.self) private var presenter
     private var player: PlayerStore { store.player }
-    @State private var isScrolled = false
 
     var body: some View {
         let queue = interface.queue
@@ -21,22 +23,30 @@ struct PlayerQueueView: View {
                 PlaybackModes().padding(.horizontal, NowPlayingView.panelMargin).padding(.bottom, 16)
             }
             HStack {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 1) {
                     Text("Continue Playing").font(.headline)
-                    Text(source(of: queue)).font(.subheadline).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                    Text(source(of: queue)).font(.footnote)
+                        .foregroundStyle(Color(appearance.playerTint).opacity(0.6)).lineLimit(1)
                 }.accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 12)
                 if !queue.upcoming.isEmpty {
                     Button("Clear") { player.clearUpNext() }.font(.subheadline.weight(.semibold))
-                        .buttonStyle(.plain).foregroundStyle(.white.opacity(0.7))
+                        .buttonStyle(.plain).foregroundStyle(Color(appearance.playerTint).opacity(0.7))
                         .frame(minHeight: 44).contentShape(Rectangle())
                         .accessibilityLabel("Clear Up Next")
                 }
             }.frame(minHeight: 44).padding(.horizontal, NowPlayingView.panelMargin)
             QueueList(
-                songs: Array(queue.upcoming), firstIndex: queue.index + 1, store: store, presenter: presenter,
-                theme: theme, isScrolled: $isScrolled
-            ).topFade(isScrolled)
+                songs: queue.upcoming, firstIndex: queue.index + 1, isVisible: isVisible, store: store,
+                presenter: presenter, theme: theme
+            )
+            // Songs fade in just below the heading, and out under it while scrolling.
+            .mask {
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 28)
+                    Color.black
+                }
+            }
         }.padding(.top, NowPlayingView.panelFade)
     }
 
@@ -53,13 +63,13 @@ struct PlayerQueueView: View {
 
 /// A UIKit list, which can show drag handles and swipe actions at the same time.
 private struct QueueList: UIViewRepresentable {
-    let songs: [Song]
+    let songs: ArraySlice<Song>
     /// The first song's position in the whole queue.
     let firstIndex: Int
+    let isVisible: Bool
     let store: AppStore
     let presenter: SharePresenter
     let theme: AppTheme
-    @Binding var isScrolled: Bool
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -82,15 +92,16 @@ private struct QueueList: UIViewRepresentable {
         view.showsVerticalScrollIndicator = false
         view.alwaysBounceVertical = true
         view.contentInsetAdjustmentBehavior = .never
-        // Clear of the fade above the controls.
-        view.contentInset.bottom = 40
+        // Mostly clear of the fades below the heading and above the controls.
+        view.contentInset = UIEdgeInsets(top: 14, left: 0, bottom: 40, right: 0)
+        view.contentOffset.y = -view.contentInset.top
         view.delegate = coordinator
         coordinator.connect(view)
         return view
     }
 
     func updateUIView(_ view: UICollectionView, context: Context) {
-        context.coordinator.update(self, animated: view.window != nil)
+        context.coordinator.update(self, animated: isVisible && view.window != nil)
     }
 
     /// A row. A song can be queued more than once, so its ID alone doesn't tell rows apart.
@@ -102,24 +113,19 @@ private struct QueueList: UIViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, UICollectionViewDelegate {
         private var parent: QueueList
-        private var isScrolled = false
+        /// The rows' songs. A long queue only gets its first rows, and more as they're scrolled to, since
+        /// going through thousands with every song would hold up the player.
         private var songs: [Row: Song] = [:]
+        private var limit = Coordinator.page
+        private static let page = 200
+        private var filled = false
         private var source: UICollectionViewDiffableDataSource<Int, Row>?
+        private weak var view: UICollectionView?
 
         init(_ parent: QueueList) { self.parent = parent }
 
-        func scrollViewDidScroll(_ scrollView: UIScrollView) {
-            let scrolled = scrollView.contentOffset.y > 4
-            guard scrolled != isScrolled else { return }
-            isScrolled = scrolled
-            // This can happen while SwiftUI is updating, when its state can't change.
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                parent.isScrolled = isScrolled
-            }
-        }
-
         func connect(_ view: UICollectionView) {
+            self.view = view
             let cell = UICollectionView.CellRegistration<UICollectionViewListCell, Row> { [weak self] cell, _, row in
                 self?.configure(cell, for: row)
             }
@@ -145,11 +151,33 @@ private struct QueueList: UIViewRepresentable {
         }
 
         func update(_ parent: QueueList, animated: Bool) {
+            let old = self.parent.songs
             self.parent = parent
+            // Usually it's the same list, such as when the colours change.
+            guard !filled || old != parent.songs else { return }
+            filled = true
+            // As many as before the list was scrolled down, if it's back near the top.
+            let lowest = view?.indexPathsForVisibleItems.map(\.item).max() ?? 0
+            limit = min(limit, lowest + Self.page)
+            fill(animated: animated)
+        }
+
+        /// Adds rows well before the last one comes into view.
+        func scrollViewDidScroll(_ view: UIScrollView) {
+            guard limit < parent.songs.count,
+                view.isDragging || view.isDecelerating || UIAccessibility.isVoiceOverRunning,
+                view.contentSize.height - view.bounds.maxY < 5 * view.bounds.height
+            else { return }
+            limit += 2 * Self.page
+            // Not while the list is still laying out this scroll.
+            DispatchQueue.main.async { [weak self] in self?.fill(animated: false) }
+        }
+
+        private func fill(animated: Bool) {
             guard let source else { return }
             var seen: [String: Int] = [:]
             var updated: [Row: Song] = [:]
-            let rows = parent.songs.map { song in
+            let rows = parent.songs.prefix(limit).map { song in
                 let row = Row(songID: song.id, occurrence: seen[song.id, default: 0])
                 seen[song.id, default: 0] += 1
                 updated[row] = song
@@ -166,10 +194,24 @@ private struct QueueList: UIViewRepresentable {
             snapshot.appendSections([0])
             snapshot.appendItems(rows)
             snapshot.reconfigureItems(changed)
-            source.apply(
-                snapshot,
-                animatingDifferences: animated && !current.itemIdentifiers.isEmpty
-                    && !UIAccessibility.isReduceMotionEnabled)
+            let animates =
+                animated && !current.itemIdentifiers.isEmpty && !UIAccessibility.isReduceMotionEnabled
+            guard Self.reorders(current.itemIdentifiers, into: rows) else {
+                return source.apply(snapshot, animatingDifferences: animates)
+            }
+            guard animates, let view else { return source.applySnapshotUsingReloadData(snapshot) }
+            UIView.transition(with: view, duration: 0.25, options: [.transitionCrossDissolve, .allowUserInteraction]) {
+                source.applySnapshotUsingReloadData(snapshot)
+            }
+        }
+
+        /// Whether many rows are replaced or change places, as when a long queue is shuffled. Such a queue
+        /// fades over, since so many rows flying about take long to work out and are only confusing.
+        private static func reorders(_ old: [Row], into new: [Row]) -> Bool {
+            var places: [Row: Int] = [:]
+            for (place, row) in old.enumerated() { places[row] = place }
+            let kept = new.compactMap { places[$0] }
+            return new.count - kept.count + zip(kept, kept.dropFirst()).count { $0 > $1 } > 100
         }
 
         func remove(at item: Int) { parent.store.player.removeFromUpNext(at: parent.firstIndex + item) }
@@ -184,6 +226,7 @@ private struct QueueList: UIViewRepresentable {
             cell.contentConfiguration = UIHostingConfiguration {
                 QueueRow(song: song) { [weak self] in self?.remove(row) }
                     .environment(parent.store).environment(parent.store.player.interface)
+                    .environment(parent.store.appearance)
                     .environment(parent.presenter).environment(\.appTheme, parent.theme)
                     .environment(\.colorScheme, .dark)
             }
@@ -213,6 +256,7 @@ private struct QueueList: UIViewRepresentable {
 }
 
 private struct QueueRow: View {
+    @Environment(ArtworkAppearance.self) private var appearance
     let song: Song
     let remove: () -> Void
 
@@ -221,7 +265,7 @@ private struct QueueRow: View {
             ArtworkView(id: song.coverArt, size: 192, cornerRadius: 6).frame(width: 48, height: 48)
             VStack(alignment: .leading, spacing: 2) {
                 Text(song.title).font(.body).foregroundStyle(.white)
-                Text(song.artistName).font(.subheadline).foregroundStyle(.white.opacity(0.6))
+                Text(song.artistName).font(.subheadline).foregroundStyle(Color(appearance.playerTint).opacity(0.6))
             }.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
         }
         .contentShape(Rectangle())
@@ -234,12 +278,13 @@ private struct QueueRow: View {
 /// Shuffle, repeat and crossfade, as a row of capsules that fill in while they're on.
 private struct PlaybackModes: View {
     @Environment(AppStore.self) private var store
+    @Environment(ArtworkAppearance.self) private var appearance
     @Environment(PlaybackInterfaceState.self) private var interface
     @AppStorage(PreferenceKey.crossfadeEnabled) private var crossfade = false
 
     var body: some View {
         let mode = interface.queue.repeatMode
-        HStack(spacing: 12) {
+        HStack(spacing: 13) {
             capsule("Shuffle", on: interface.queue.shuffled) {
                 store.player.toggleShuffle()
             } icon: {
@@ -264,8 +309,8 @@ private struct PlaybackModes: View {
         @ViewBuilder icon: () -> some View
     ) -> some View {
         Button(action: action) {
-            icon().font(.system(size: 17, weight: .semibold))
-                .cutOut(on, from: Capsule(), idle: 0.12)
+            icon().font(.system(size: 18, weight: .semibold))
+                .cutOut(on, from: Capsule(), idle: 0.12, tint: Color(appearance.playerTint))
                 .frame(maxWidth: .infinity).frame(height: 38)
         }
         .buttonStyle(PlayerButtonStyle())
